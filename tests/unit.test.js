@@ -170,8 +170,10 @@ function loadUserscript(gmStore, anchors, pageUrl) {
 // popup.js 沙箱（最小 DOM / chrome 桩，用于冒烟测试 LinkManager）
 // ---------------------------------------------------------------------------
 
-function createPopupSandbox(links, storage = {}) {
+function createPopupSandbox(links, storage = {}, locale = 'zh_CN') {
     const elements = new Map();
+    const messages = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '_locales', locale, 'messages.json'), 'utf8'));
+    const missingKeys = new Set();
 
     function createStubElement(id) {
         const element = {
@@ -228,6 +230,17 @@ function createPopupSandbox(links, storage = {}) {
     };
 
     const chrome = {
+        i18n: {
+            getUILanguage: () => (locale === 'zh_CN' ? 'zh-CN' : 'en'),
+            getMessage(key) {
+                const entry = messages[key];
+                if (!entry) {
+                    missingKeys.add(key);
+                    return '';
+                }
+                return entry.message;
+            }
+        },
         runtime: {
             lastError: null,
             openOptionsPage() {},
@@ -272,6 +285,7 @@ function createPopupSandbox(links, storage = {}) {
         chrome, document,
         CSS: { escape: value => String(value) },
         navigator: { clipboard: { writeText: async () => {} } },
+        localStorage: { getItem: () => null, setItem: () => {} },
         window: {
             location: { href: 'https://example.com/page' },
             scrollY: 0,
@@ -283,15 +297,84 @@ function createPopupSandbox(links, storage = {}) {
 
     const vmModule = require('node:vm');
     vmModule.createContext(sandbox);
-    vmModule.runInContext(
-        fs.readFileSync(path.join(__dirname, '..', 'ranking.js'), 'utf8') + '\n;globalThis.__RankingEngine = RankingEngine;',
-        sandbox, { filename: 'ranking.js' }
-    );
-    vmModule.runInContext(
-        fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8') + '\n;globalThis.__LinkManager = LinkManager;',
-        sandbox, { filename: 'popup.js' }
-    );
+    for (const file of ['i18n.js', 'ranking.js', 'popup.js']) {
+        const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+        const suffix = file === 'ranking.js' ? '\n;globalThis.__RankingEngine = RankingEngine;'
+            : file === 'popup.js' ? '\n;globalThis.__LinkManager = LinkManager;' : '';
+        vmModule.runInContext(source + suffix, sandbox, { filename: file });
+    }
 
+    sandbox.__missingKeys = missingKeys;
+    return sandbox;
+}
+
+/** 在沙箱里加载 options.js，拿到 OptionsManager 类与缺失翻译集合 */
+function createOptionsSandbox(storage = {}, locale = 'zh_CN') {
+    const sandbox = createPopupSandbox([], storage, locale);
+    const vmModule = require('node:vm');
+    sandbox.confirm = () => true;
+    sandbox.alert = () => {};
+    vmModule.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'options.js'), 'utf8') + '\n;globalThis.__OptionsManager = OptionsManager;',
+        sandbox, { filename: 'options.js' }
+    );
+    return sandbox;
+}
+
+/** 解析 HTML 里的 data-i18n 声明（够用即可，不引入 HTML 解析库） */
+function parseI18nElements(html) {
+    const elements = [];
+    for (const match of html.matchAll(/<([a-zA-Z][\w-]*)([^>]*)>/g)) {
+        const attrs = match[2];
+        const key = /data-i18n="([^"]+)"/.exec(attrs);
+        if (!key) continue;
+
+        const type = /data-i18n-type="([^"]+)"/.exec(attrs);
+        const title = /\btitle="([^"]*)"/.exec(attrs);
+        const placeholder = /\bplaceholder="([^"]*)"/.exec(attrs);
+
+        elements.push({
+            key: key[1],
+            type: type ? type[1] : 'text',
+            getAttribute(name) {
+                if (name === 'data-i18n') return this.key;
+                if (name === 'data-i18n-type') return this.type === 'text' && !type ? null : this.type;
+                return null;
+            },
+            textContent: '',
+            title: title ? title[1] : '',
+            placeholder: placeholder ? placeholder[1] : ''
+        });
+    }
+    return elements;
+}
+
+/** 用真实语料运行 i18n.js 的 localizeDocument */
+function createI18nSandbox(locale, elements) {
+    const messages = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '_locales', locale, 'messages.json'), 'utf8'));
+    const sandbox = {
+        console,
+        chrome: {
+            i18n: {
+                getUILanguage: () => (locale === 'zh_CN' ? 'zh-CN' : 'en'),
+                getMessage: key => (messages[key] ? messages[key].message : '')
+            }
+        },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        document: {
+            readyState: 'complete',
+            documentElement: { lang: '', dir: '' },
+            querySelectorAll: selector => (selector === '[data-i18n]' ? elements : []),
+            addEventListener() {}
+        }
+    };
+    sandbox.globalThis = sandbox;
+    const vmModule = require('node:vm');
+    vmModule.createContext(sandbox);
+    vmModule.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'i18n.js'), 'utf8') + '\n;globalThis.__I18n = I18n;',
+        sandbox, { filename: 'i18n.js' }
+    );
     return sandbox;
 }
 
@@ -771,6 +854,19 @@ function buildFilterFixture() {
         Object.keys(gmStore).forEach(key => delete gmStore[key]);
     });
 
+    test('用户脚本：轻量相关性排序（好标题 > 泛化锚文本）', () => {
+        const main = createElement('main');
+        const anchors = [
+            appendChild(main, createAnchor('https://example.com/post/a', { textContent: '更多' })),
+            appendChild(main, createAnchor('https://example.com/post/b', { textContent: 'A detailed guide about building things safely' })),
+            appendChild(main, createAnchor('https://other.com/x', { textContent: 'Short' }))
+        ];
+        const api = loadUserscript({}, anchors, 'https://example.com/page');
+        const titles = api.getAllLinks().map(link => link.title);
+        assert.strictEqual(titles[0], 'A detailed guide about building things safely');
+        assert.strictEqual(titles[titles.length - 1], '更多');
+    });
+
     test('用户脚本：URL 助手与扩展版一致', () => {
         assert.strictEqual(tm.getBaseUrl('https://www.youtube.com/watch?v=abc'), 'https://www.youtube.com/watch?v=abc');
         assert.strictEqual(tm.getBaseUrl('https://example.com/a?utm_source=x'), 'https://example.com/a');
@@ -885,6 +981,135 @@ function buildFilterFixture() {
         const items = [1, 2, 3].map(i => ({ link: { url: 'https://a.com/' + i }, domain: 'a.com', compositeScore: 10 - i }));
         const result = manager.domainDispersion(items);
         assert.strictEqual(JSON.stringify(result.map(r => r.link.url)), JSON.stringify(items.map(r => r.link.url)));
+    });
+
+    // -----------------------------------------------------------------------
+    console.log('\n国际化（i18n）');
+
+    const enMessages = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '_locales', 'en', 'messages.json'), 'utf8'));
+    const zhMessages = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '_locales', 'zh_CN', 'messages.json'), 'utf8'));
+
+    test('语料：中英 key 集合一致、无空值', () => {
+        const enKeys = Object.keys(enMessages).sort();
+        const zhKeys = Object.keys(zhMessages).sort();
+        assert.strictEqual(JSON.stringify(enKeys), JSON.stringify(zhKeys));
+        const empty = enKeys.filter(key => !enMessages[key].message || !zhMessages[key].message);
+        assert.strictEqual(JSON.stringify(empty), '[]');
+    });
+
+    test('语料：占位符中英一致', () => {
+        const placeholders = text => (text.match(/\{\{\s*(\w+)\s*\}\}/g) || []).sort().join(',');
+        const bad = Object.keys(enMessages).filter(key => (
+            placeholders(enMessages[key].message) !== placeholders(zhMessages[key].message)
+        ));
+        assert.strictEqual(JSON.stringify(bad), '[]');
+    });
+
+    test('界面引用的 key 都有翻译（HTML / JS / 动态映射）', () => {
+        const used = new Set();
+
+        for (const file of ['popup.html', 'options.html']) {
+            const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+            for (const match of html.matchAll(/data-i18n="([^"]+)"/g)) used.add(match[1]);
+        }
+
+        for (const file of ['popup.js', 'options.js']) {
+            const js = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+            for (const match of js.matchAll(/\bt\('([A-Za-z0-9_]+)'/g)) used.add(match[1]);
+            // 页面类型 / 区域标签是「查表拿 key」，把两张映射表里的值也纳入检查
+            for (const map of js.matchAll(/(?:PAGE_TYPE_KEYS|REGION_KEYS)\s*=\s*\{([\s\S]*?)\};/g)) {
+                for (const entry of map[1].matchAll(/:\s*'([^']+)'/g)) used.add(entry[1]);
+            }
+        }
+
+        const missing = [...used].filter(key => !enMessages[key] || !zhMessages[key]).sort();
+        assert.strictEqual(JSON.stringify(missing), '[]', '缺少翻译: ' + missing.join(', '));
+        assert.ok(used.size > 80, '扫描到的 key 数量异常: ' + used.size);
+    });
+
+    const zhPopupSandbox = createPopupSandbox(popupLinks, {}, 'zh_CN');
+    const zhPopupManager = new zhPopupSandbox.__LinkManager();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    test('popup（中文）：页面类型徽章 / 分页文案已本地化', () => {
+        // fixture 的 bodyText 含 "published"，按引擎规则会识别成博客页
+        assert.strictEqual(zhPopupSandbox.document.getElementById('pageTypeBadge').textContent, '✍️ 博客文章');
+        assert.strictEqual(zhPopupSandbox.document.getElementById('pageInfo').textContent, '第 1 页 / 共 1 页');
+        assert.strictEqual(zhPopupSandbox.document.getElementById('totalLinks').textContent, 5);
+        assert.strictEqual(zhPopupSandbox.__missingKeys.size, 0, '缺少翻译: ' + [...zhPopupSandbox.__missingKeys].join(', '));
+    });
+
+    test('popup（中文）：空状态 / 提示文案已本地化', () => {
+        zhPopupManager.searchQuery = '不存在的关键字';
+        const html = zhPopupManager.getEmptyStateHtml(0);
+        assert.ok(html.includes('没有找到匹配'), html);
+        zhPopupManager.searchQuery = '';
+        assert.ok(zhPopupManager.getEmptyStateHtml(0).includes('所有链接已打开或已隐藏'));
+        assert.strictEqual(zhPopupManager.showToast && true, true);
+    });
+
+    const enPopupSandbox = createPopupSandbox(popupLinks, {}, 'en');
+    const enPopupManager = new enPopupSandbox.__LinkManager();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    test('popup（英文）：不再输出中文文案', () => {
+        assert.strictEqual(enPopupSandbox.document.getElementById('pageTypeBadge').textContent, '✍️ Blog post');
+        assert.strictEqual(enPopupSandbox.document.getElementById('pageInfo').textContent, 'Page 1 of 1');
+        assert.strictEqual(enPopupSandbox.__missingKeys.size, 0, '缺少翻译: ' + [...enPopupSandbox.__missingKeys].join(', '));
+        assert.ok(enPopupManager.links.length === popupLinks.length);
+    });
+
+    const optionsSandbox = createOptionsSandbox({}, 'zh_CN');
+    const optionsManager = new optionsSandbox.__OptionsManager();
+    await new Promise(resolve => setTimeout(resolve, 30));
+
+    test('options：默认域名加载并渲染', () => {
+        assert.strictEqual(optionsManager.filteredDomains.length, 7);
+        assert.strictEqual(optionsManager.domainList.children.length, 7);
+        assert.strictEqual(optionsSandbox.__missingKeys.size, 0, '缺少翻译: ' + [...optionsSandbox.__missingKeys].join(', '));
+    });
+
+    test('popup.html / options.html 的 data-i18n 都能被填充（中英各一遍）', () => {
+        const allowedTypes = new Set(['text', 'title', 'placeholder', 'html']);
+
+        for (const locale of ['zh_CN', 'en']) {
+            for (const file of ['popup.html', 'options.html']) {
+                const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+                const elements = parseI18nElements(html);
+                assert.ok(elements.length >= 15, file + ' 的 data-i18n 数量异常: ' + elements.length);
+
+                const messages = locale === 'zh_CN' ? zhMessages : enMessages;
+                const sandbox = createI18nSandbox(locale, elements);
+                for (const element of elements) {
+                    assert.ok(allowedTypes.has(element.type), file + ' 未知的 data-i18n-type: ' + element.type);
+                    const value = element.type === 'title' ? element.title
+                        : element.type === 'placeholder' ? element.placeholder
+                        : element.textContent;
+                    const expected = messages[element.key].message;
+                    if (expected.includes('{{')) continue; // 带占位符的键不在 HTML 里用
+                    assert.strictEqual(value, expected,
+                        file + ' [' + locale + '] ' + element.key + ' 填充错误');
+                }
+                assert.ok(sandbox.document.documentElement.lang, file + ' 未设置 html[lang]');
+            }
+        }
+    });
+
+    test('options：提示与空列表占位走翻译', () => {
+        const toast = optionsSandbox.document.getElementById('toast');
+        optionsManager.newDomainInput.value = '';
+        optionsManager.addDomain();
+        assert.strictEqual(toast.textContent, '请输入域名');
+
+        optionsManager.keywordList.children.length = 0;
+        optionsManager.filteredKeywords = [];
+        optionsManager.renderKeywordList();
+        assert.strictEqual(optionsManager.keywordList.children[0].textContent, '暂无过滤关键词');
+
+        optionsManager.filteredPathPatterns = [];
+        optionsManager.pathPatternList.children.length = 0;
+        optionsManager.renderPathPatternList();
+        assert.ok(optionsManager.pathPatternList.children[0].textContent.includes('暂无路径模式'));
     });
 
     // -----------------------------------------------------------------------

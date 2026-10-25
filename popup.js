@@ -1,3 +1,16 @@
+/**
+ * 取一条翻译。i18n.js 提供 I18n 全局对象；这里再包一层，
+ * 避免键名写错时整页崩掉（只在控制台提示）。
+ */
+function t(key, substitutions) {
+    try {
+        return I18n.t(key, substitutions);
+    } catch (e) {
+        console.warn('i18n missing:', key);
+        return key;
+    }
+}
+
 class LinkManager {
     constructor() {
         this.MAX_FILTERED = 500;
@@ -62,7 +75,7 @@ class LinkManager {
             await this.fetchLinks();
         } catch (error) {
             console.error('初始化应用失败:', error);
-            this.showError('初始化失败，请刷新页面重试');
+            this.showError(t('initFailed'));
         }
     }
 
@@ -410,7 +423,7 @@ class LinkManager {
             Promise.all([this.saveFilteredUrls(), this.saveFilteredDomains(), this.saveFilteredPathPatterns()]).then(() => {
                 this.updateBlockedUrlsBar();
                 this.calculateStats();
-                this.showToast('已清空所有屏蔽项目');
+                this.showToast(t('clearedAllBlocks'));
                 this.fetchLinks();
             });
         });
@@ -425,7 +438,7 @@ class LinkManager {
             if (urls.length === 0) return;
             const newUrls = urls.filter(u => !this.filteredUrls.includes(u));
             if (newUrls.length === 0) {
-                this.showToast('所选链接已全部屏蔽');
+                this.showToast(t('allSelectedBlocked'));
                 return;
             }
             this.filteredUrls.push(...newUrls);
@@ -433,7 +446,7 @@ class LinkManager {
                 this.selectedUrls.clear();
                 this.updateBlockedUrlsBar();
                 this.removeBlockedLinksFromView(newUrls);
-                this.showToast(`🚫 已屏蔽 ${newUrls.length} 个链接`);
+                this.showToast(t('blockedLinksCount', { count: newUrls.length }));
             });
         });
 
@@ -447,7 +460,7 @@ class LinkManager {
             });
             const newDomains = Array.from(domains).filter(d => !this.filteredDomains.includes(d));
             if (newDomains.length === 0) {
-                this.showToast('所选域名已全部屏蔽');
+                this.showToast(t('allSelectedDomainsBlocked'));
                 return;
             }
             this.filteredDomains.push(...newDomains);
@@ -455,7 +468,7 @@ class LinkManager {
                 this.selectedUrls.clear();
                 this.updateBlockedUrlsBar();
                 this.removeBlockedDomainFromView(newDomains);
-                this.showToast(`🌐 已屏蔽 ${newDomains.length} 个域名`);
+                this.showToast(t('blockedDomainsCount', { count: newDomains.length }));
             });
         });
 
@@ -463,7 +476,7 @@ class LinkManager {
             const urls = Array.from(this.selectedUrls);
             if (urls.length === 0) return;
             const text = urls.join('\n');
-            this.copyText(text, `✅ 已复制 ${urls.length} 个链接`);
+            this.copyText(text, t('copiedLinksCount', { count: urls.length }));
         });
 
         this.bulkOpenBtn.addEventListener('click', async () => {
@@ -477,7 +490,7 @@ class LinkManager {
             this.selectedUrls.clear();
             if (this.autoMoveOpened) this.applyOpenedPartition();
             this.updateUI();
-            this.showToast(`🔗 已打开 ${urls.length} 个链接`);
+            this.showToast(t('openedLinksCount', { count: urls.length }));
         });
     }
 
@@ -487,11 +500,11 @@ class LinkManager {
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             if (!tab || tab.id === undefined) {
-                this.showError('无法获取当前标签页，请确保您在浏览器中打开了一个页面');
+                this.showError(t('noActiveTab'));
                 return;
             }
             if (this.isUnsupportedUrl(tab.url)) {
-                this.showError('无法访问浏览器内部页面，请在普通网页上使用此扩展');
+                this.showError(t('internalPage'));
                 return;
             }
 
@@ -499,7 +512,7 @@ class LinkManager {
             const response = await this.sendMessageToTab(tab.id, { action: 'getLinks' });
             if (currentRequestId !== this.fetchRequestId) return;
             if (!response || !Array.isArray(response.links)) {
-                throw new Error('返回的链接数据无效');
+                throw new Error(t('invalidLinkData'));
             }
             if (response.error) throw new Error(response.error);
 
@@ -515,7 +528,7 @@ class LinkManager {
         } catch (error) {
             if (currentRequestId !== this.fetchRequestId) return;
             console.error('获取链接失败:', error);
-            this.showError('无法获取链接，请刷新页面后重试', error && error.message ? error.message : '连接失败');
+            this.showError(t('fetchFailed'), error && error.message ? error.message : t('connectionFailed'));
         }
     }
 
@@ -546,7 +559,7 @@ class LinkManager {
 
     sendMessageToTab(tabId, message, timeout = 5000) {
         return new Promise((resolve, reject) => {
-            const timeoutId = setTimeout(() => reject(new Error('请求超时')), timeout);
+            const timeoutId = setTimeout(() => reject(new Error(t('requestTimeout'))), timeout);
             chrome.tabs.sendMessage(tabId, message, (response) => {
                 clearTimeout(timeoutId);
                 if (chrome.runtime.lastError) {
@@ -571,19 +584,27 @@ class LinkManager {
     }
 
     showLoading() {
-        this.linksContainer.innerHTML = '<div class="loading-state">正在获取链接...</div>';
+        this.linksContainer.textContent = '';
+        const loadingState = document.createElement('div');
+        loadingState.className = 'loading-state';
+        loadingState.textContent = t('loadingLinks');
+        this.linksContainer.appendChild(loadingState);
         this.totalLinksElement.textContent = '-';
-        this.pageInfoElement.textContent = '加载中...';
+        this.pageInfoElement.textContent = t('loading');
         this.prevBtn.disabled = true;
         this.nextBtn.disabled = true;
         this.openAllBtn.disabled = true;
     }
 
     showEmpty() {
-        this.linksContainer.innerHTML = '<div class="empty-state">当前页面没有检测到链接</div>';
+        this.linksContainer.textContent = '';
+        const emptyState = document.createElement('div');
+        emptyState.className = 'empty-state';
+        emptyState.textContent = t('emptyNoLinks');
+        this.linksContainer.appendChild(emptyState);
         this._updatePageTypeBadge('');
         this.totalLinksElement.textContent = '0';
-        this.pageInfoElement.textContent = '第 1 页 / 共 1 页';
+        this.pageInfoElement.textContent = t('page', { pageNum: 1, totalPages: 1 });
         this.prevBtn.disabled = true;
         this.nextBtn.disabled = true;
         this.openAllBtn.disabled = true;
@@ -632,11 +653,11 @@ class LinkManager {
     }
 
     _updatePageTypeBadge(pageType) {
-        const PAGE_TYPE_LABELS = {
-            'github-repo': 'GitHub 仓库', 'github-issues': 'GitHub Issues', 'github': 'GitHub',
-            'docs': '技术文档', 'qa': '问答社区', 'news': '新闻资讯',
-            'blog': '博客文章', 'ecommerce': '电商', 'video': '视频',
-            'forum': '论坛', 'wiki': '百科', 'generic': '通用页面'
+        const PAGE_TYPE_KEYS = {
+            'github-repo': 'pageTypeGithubRepo', 'github-issues': 'pageTypeGithubIssues', 'github': 'pageTypeGithub',
+            'docs': 'pageTypeDocs', 'qa': 'pageTypeQa', 'news': 'pageTypeNews',
+            'blog': 'pageTypeBlog', 'ecommerce': 'pageTypeEcommerce', 'video': 'pageTypeVideo',
+            'forum': 'pageTypeForum', 'wiki': 'pageTypeWiki', 'generic': 'pageTypeGeneric'
         };
         const PAGE_TYPE_ICONS = {
             'github-repo': '💻', 'github-issues': '🐛', 'github': '💻',
@@ -645,7 +666,7 @@ class LinkManager {
             'forum': '🗣️', 'wiki': '📖', 'generic': ''
         };
 
-        const label = PAGE_TYPE_LABELS[pageType] || '';
+        const label = PAGE_TYPE_KEYS[pageType] ? t(PAGE_TYPE_KEYS[pageType]) : '';
         const icon = PAGE_TYPE_ICONS[pageType] || '';
 
         const badge = document.getElementById('pageTypeBadge');
@@ -952,10 +973,10 @@ class LinkManager {
         // 构建分组显示
         if (this.rankedGroups && this.rankedGroups.size > 1) {
             const pageUrls = new Set(pageLinks.map(l => l.url));
-            const REGION_LABELS = {
-                main: '主内容', article: '文章', section: '分区',
-                other: '其他', nav: '导航', aside: '侧边栏',
-                header: '页头', footer: '页脚'
+            const REGION_KEYS = {
+                main: 'regionMain', article: 'regionArticle', section: 'regionSection',
+                other: 'regionOther', nav: 'regionNav', aside: 'regionAside',
+                header: 'regionHeader', footer: 'regionFooter'
             };
             const REGION_ICONS = {
                 main: '📄', article: '📰', section: '📂',
@@ -981,7 +1002,7 @@ class LinkManager {
                 const header = document.createElement('div');
                 header.className = 'group-header';
                 const icon = REGION_ICONS[region] || '🔗';
-                const label = REGION_LABELS[region] || region;
+                const label = REGION_KEYS[region] ? t(REGION_KEYS[region]) : region;
 
                 const iconSpan = document.createElement('span');
                 iconSpan.className = 'group-icon';
@@ -997,8 +1018,8 @@ class LinkManager {
 
                 const openAllBtn = document.createElement('button');
                 openAllBtn.className = 'group-open-btn';
-                openAllBtn.textContent = '全部打开';
-                openAllBtn.title = `打开所有${label}链接`;
+                openAllBtn.textContent = t('openAll');
+                openAllBtn.title = t('openAllInGroup', { label });
                 const groupUrls = visibleItems.map(item => item.link.url);
                 openAllBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -1043,7 +1064,7 @@ class LinkManager {
     async _openGroupLinks(urls, linkObjects) {
         const unopenedUrls = urls.filter(u => !this.openedLinks.has(u));
         if (unopenedUrls.length === 0) {
-            this.showToast('该分组内所有链接已打开');
+            this.showToast(t('groupAllOpened'));
             return;
         }
         const linksToOpen = linkObjects.filter(l => unopenedUrls.includes(l.url));
@@ -1052,19 +1073,19 @@ class LinkManager {
         }
         await this.batchSaveOpenedLinks(unopenedUrls, []);
         if (this.autoMoveOpened) this.applyOpenedPartition();
-        this.showToast(`🔗 已打开 ${unopenedUrls.length} 个链接`);
+        this.showToast(t('openedLinksCount', { count: unopenedUrls.length }));
         this.updateUI();
     }
 
     getEmptyStateHtml(totalFiltered) {
         if (totalFiltered === 0 && this.searchQuery) {
             const safeQuery = this.escapeHtml(this.searchQuery);
-            return `<div class="empty-state">没有找到匹配 "<strong>${safeQuery}</strong>" 的链接</div>`;
+            return `<div class="empty-state">${t('emptyNoMatch', { query: safeQuery })}</div>`;
         }
         if (totalFiltered === 0 && (this.hideOpenedLinks || this.hideBlockedLinks)) {
-            return '<div class="empty-state">所有链接已打开或已隐藏</div>';
+            return `<div class="empty-state">${t('emptyAllHidden')}</div>`;
         }
-        return '<div class="empty-state">没有找到链接</div>';
+        return `<div class="empty-state">${t('noLinksFound')}</div>`;
     }
 
     escapeHtml(text) {
@@ -1082,7 +1103,7 @@ class LinkManager {
         checkbox.type = 'checkbox';
         checkbox.className = 'link-checkbox-bulk';
         checkbox.checked = isSelected;
-        checkbox.title = '选择此项进行批量操作';
+        checkbox.title = t('selectForBatch');
         checkbox.addEventListener('click', (e) => {
             e.stopPropagation();
             this.toggleSelectUrl(link.url, e.target.checked);
@@ -1090,7 +1111,8 @@ class LinkManager {
 
         const importanceDot = document.createElement('span');
         importanceDot.className = `importance-dot importance-${importance}`;
-        importanceDot.title = importance === 'high' ? '高相关性' : importance === 'medium' ? '中等相关性' : '低相关性';
+        importanceDot.title = importance === 'high' ? t('relevanceHigh')
+            : importance === 'medium' ? t('relevanceMedium') : t('relevanceLow');
 
         const contentDiv = document.createElement('div');
         contentDiv.className = 'link-content';
@@ -1124,7 +1146,7 @@ class LinkManager {
 
         const copyBtn = document.createElement('button');
         copyBtn.className = 'link-action-btn copy-btn';
-        copyBtn.title = '复制链接';
+        copyBtn.title = t('copyLink');
         copyBtn.textContent = '📋';
         copyBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -1133,7 +1155,7 @@ class LinkManager {
 
         const blockBtn = document.createElement('button');
         blockBtn.className = `link-action-btn block-btn${isBlocked ? ' blocked' : ''}`;
-        blockBtn.title = isBlocked ? '已屏蔽' : '屏蔽此链接';
+        blockBtn.title = isBlocked ? t('blocked') : t('blockThisLink');
         blockBtn.textContent = '🚫';
         if (!isBlocked) {
             blockBtn.addEventListener('click', (e) => {
@@ -1145,7 +1167,7 @@ class LinkManager {
         const domainBlockBtn = document.createElement('button');
         const domainBlocked = this.isDomainBlocked(link.url);
         domainBlockBtn.className = `link-action-btn domain-block-btn${domainBlocked ? ' blocked' : ''}`;
-        domainBlockBtn.title = domainBlocked ? '该域名已屏蔽' : '屏蔽此域名下所有链接';
+        domainBlockBtn.title = domainBlocked ? t('domainBlocked') : t('blockThisDomain');
         domainBlockBtn.textContent = '🌐';
         if (!domainBlocked) {
             domainBlockBtn.addEventListener('click', (e) => {
@@ -1158,7 +1180,9 @@ class LinkManager {
         const pathPattern = this.extractPathPattern(link.url);
         const pathBlocked = pathPattern && this.filteredPathPatterns.includes(pathPattern);
         pathBlockBtn.className = `link-action-btn path-block-btn${pathBlocked ? ' blocked' : ''}`;
-        pathBlockBtn.title = pathBlocked ? '该路径模式已屏蔽' : (pathPattern ? `屏蔽所有包含 "${pathPattern}" 的链接` : 'URL 无可用路径模式');
+        pathBlockBtn.title = pathBlocked
+            ? t('pathPatternBlocked')
+            : (pathPattern ? t('blockThisPath', { pattern: pathPattern }) : t('noPathPattern'));
         pathBlockBtn.textContent = '🔗';
         if (!pathBlocked && pathPattern) {
             pathBlockBtn.addEventListener('click', (e) => {
@@ -1200,7 +1224,7 @@ class LinkManager {
             this.bulkActionsBar.style.display = 'none';
         } else {
             this.bulkActionsBar.style.display = 'flex';
-            this.selectedCount.textContent = `已选 ${count} 项`;
+            this.selectedCount.textContent = t('selectedCount', { count });
         }
     }
 
@@ -1232,8 +1256,8 @@ class LinkManager {
         const filteredLinks = preFilteredLinks || this.getFilteredLinks();
         const totalPages = Math.ceil(filteredLinks.length / this.pageSize);
         this.pageInfoElement.textContent = totalPages > 0
-            ? `第 ${this.currentPage} 页 / 共 ${totalPages} 页`
-            : '第 1 页 / 共 1 页';
+            ? t('page', { pageNum: this.currentPage, totalPages })
+            : t('page', { pageNum: 1, totalPages: 1 });
         this.prevBtn.disabled = this.currentPage <= 1;
         this.nextBtn.disabled = this.currentPage >= totalPages;
         this.openAllBtn.disabled = filteredLinks.length === 0;
@@ -1274,7 +1298,7 @@ class LinkManager {
     }
 
     async copyLink(url) {
-        await this.copyText(url, '✅ 已复制链接到剪贴板');
+        await this.copyText(url, t('copyLinkSuccess'));
     }
 
     async copyText(text, successMsg) {
@@ -1294,14 +1318,14 @@ class LinkManager {
                 this.showToast(successMsg);
             } catch (e) {
                 console.error('复制失败:', e);
-                this.showToast('❌ 复制失败', true);
+                this.showToast(t('copyFailed'), true);
             }
         }
     }
 
     async blockLink(url) {
         if (this.filteredUrls.includes(url)) {
-            this.showToast('该链接已在屏蔽列表中');
+            this.showToast(t('linkAlreadyBlocked'));
             return;
         }
         this.filteredUrls.push(url);
@@ -1310,18 +1334,18 @@ class LinkManager {
 
         this.updateBlockedUrlsBar();
         this.calculateStats();
-        this.showToastWithUndo(`🚫 已屏蔽链接`, () => this.undoBlockUrl(url));
+        this.showToastWithUndo(t('linkBlocked'), () => this.undoBlockUrl(url));
         this.updateUI();
     }
 
     async blockDomainFromUrl(url) {
         const domain = this.getDomainFromUrl(url);
         if (!domain) {
-            this.showToast('无法解析域名', true);
+            this.showToast(t('cannotParseDomain'), true);
             return;
         }
         if (this.filteredDomains.includes(domain)) {
-            this.showToast('该域名已在屏蔽列表中');
+            this.showToast(t('domainAlreadyBlocked'));
             return;
         }
         this.filteredDomains.push(domain);
@@ -1330,7 +1354,7 @@ class LinkManager {
 
         this.updateBlockedUrlsBar();
         this.calculateStats();
-        this.showToastWithUndo(`🌐 已屏蔽域名: ${domain}`, () => this.undoBlockDomain(domain));
+        this.showToastWithUndo(t('domainBlockedToast', { domain }), () => this.undoBlockDomain(domain));
         this.updateUI();
     }
 
@@ -1360,7 +1384,7 @@ class LinkManager {
             await this.saveFilteredUrls();
             this.updateBlockedUrlsBar();
             this.calculateStats();
-            this.showToast('↩️ 已撤销屏蔽');
+            this.showToast(t('undoBlock'));
             this.fetchLinks();
         }
     }
@@ -1368,15 +1392,15 @@ class LinkManager {
     async blockPathPatternFromUrl(url) {
         const pattern = this.extractPathPattern(url);
         if (!pattern) {
-            this.showToast('无法提取路径模式', true);
+            this.showToast(t('cannotExtractPath'), true);
             return;
         }
         if (this.filteredPathPatterns.includes(pattern)) {
-            this.showToast('该路径模式已在屏蔽列表中');
+            this.showToast(t('pathAlreadyBlocked'));
             return;
         }
         if (pattern.length < 3) {
-            this.showToast('路径模式太短，无法屏蔽');
+            this.showToast(t('pathTooShort'));
             return;
         }
         this.filteredPathPatterns.push(pattern);
@@ -1384,7 +1408,7 @@ class LinkManager {
 
         this.updateBlockedUrlsBar();
         this.calculateStats();
-        this.showToastWithUndo(`🔗 已屏蔽路径模式: ${pattern}`, () => this.undoBlockPathPattern(pattern));
+        this.showToastWithUndo(t('pathBlockedToast', { pattern }), () => this.undoBlockPathPattern(pattern));
         this.updateUI();
     }
 
@@ -1395,7 +1419,7 @@ class LinkManager {
             await this.saveFilteredPathPatterns();
             this.updateBlockedUrlsBar();
             this.calculateStats();
-            this.showToast('已取消路径模式屏蔽');
+            this.showToast(t('pathUnblocked'));
             this.fetchLinks();
         }
     }
@@ -1407,7 +1431,7 @@ class LinkManager {
             await this.saveFilteredPathPatterns();
             this.updateBlockedUrlsBar();
             this.calculateStats();
-            this.showToast('↩️ 已撤销路径模式屏蔽');
+            this.showToast(t('undoBlockPath'));
             this.fetchLinks();
         }
     }
@@ -1419,7 +1443,7 @@ class LinkManager {
             await this.saveFilteredDomains();
             this.updateBlockedUrlsBar();
             this.calculateStats();
-            this.showToast('↩️ 已撤销域名屏蔽');
+            this.showToast(t('undoBlockDomain'));
             this.fetchLinks();
         }
     }
@@ -1431,7 +1455,7 @@ class LinkManager {
             await this.saveFilteredUrls();
             this.updateBlockedUrlsBar();
             this.calculateStats();
-            this.showToast('已取消屏蔽');
+            this.showToast(t('linkUnblocked'));
             this.fetchLinks();
         }
     }
@@ -1443,7 +1467,7 @@ class LinkManager {
             await this.saveFilteredDomains();
             this.updateBlockedUrlsBar();
             this.calculateStats();
-            this.showToast('已取消域名屏蔽');
+            this.showToast(t('domainUnblocked'));
             this.fetchLinks();
         }
     }
@@ -1473,19 +1497,19 @@ class LinkManager {
 
         this.filteredPathPatterns.forEach(pattern => {
             const shortPattern = pattern.length > 20 ? pattern.substring(0, 17) + '...' : pattern;
-            addTag('path-tag', '🔗', shortPattern, `点击取消路径模式屏蔽: ${pattern}`,
+            addTag('path-tag', '🔗', shortPattern, t('clickToUnblockPath', { pattern }),
                 () => this.removeBlockedPathPattern(pattern));
         });
 
         this.filteredDomains.forEach(domain => {
             const shortDomain = domain.length > 25 ? domain.substring(0, 22) + '...' : domain;
-            addTag('domain-tag', '🌐', shortDomain, `点击取消域名屏蔽: ${domain}`,
+            addTag('domain-tag', '🌐', shortDomain, t('clickToUnblockDomain', { domain }),
                 () => this.removeBlockedDomain(domain));
         });
 
         this.filteredUrls.forEach(url => {
             const shortUrl = url.length > 30 ? url.substring(0, 27) + '...' : url;
-            addTag('', '🚫', shortUrl, `点击取消屏蔽: ${url}`,
+            addTag('', '🚫', shortUrl, t('clickToUnblockUrl', { url }),
                 () => this.removeBlockedUrl(url));
         });
     }
@@ -1505,7 +1529,7 @@ class LinkManager {
 
         const undoBtn = document.createElement('button');
         undoBtn.className = 'toast-undo';
-        undoBtn.textContent = '撤销';
+        undoBtn.textContent = t('undo');
         undoBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             undoCallback();
@@ -1528,7 +1552,7 @@ class LinkManager {
             : '';
         this.linksContainer.innerHTML = `<div class="error-state">${message}${safeDetail}</div>`;
         this.totalLinksElement.textContent = '0';
-        this.pageInfoElement.textContent = '第 1 页 / 共 1 页';
+        this.pageInfoElement.textContent = t('page', { pageNum: 1, totalPages: 1 });
         this.prevBtn.disabled = true;
         this.nextBtn.disabled = true;
         this.openAllBtn.disabled = true;

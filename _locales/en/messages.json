@@ -30,7 +30,7 @@
     "message": "Next"
   },
   "autoMoveOpened": {
-    "message": "Auto move opened links to end"
+    "message": "Move opened links to the end"
   },
   "hideOpenedLinks": {
     "message": "Hide opened links"
@@ -72,7 +72,7 @@
     "message": "Unopened"
   },
   "copySuccess": {
-    "message": "Link copied to clipboard!"
+    "message": "✅ Link copied to clipboard!"
   },
   "unselectAll": {
     "message": "Deselect All"
@@ -159,9 +159,432 @@
     "message": "An error occurred"
   },
   "enableKeywordFilter": {
-    "message": "Enable keyword filtering"
+    "message": "Enable title keyword filtering"
   },
   "enablePathPatternFilter": {
     "message": "Enable path pattern filtering"
+  },
+  "refresh": {
+    "message": "Refresh"
+  },
+  "configuration": {
+    "message": "Configuration"
+  },
+  "openAll": {
+    "message": "Open all"
+  },
+  "openAllInGroup": {
+    "message": "Open all {{label}} links"
+  },
+  "groupAllOpened": {
+    "message": "All links in this group are already opened"
+  },
+  "statTotal": {
+    "message": "Total"
+  },
+  "statNew": {
+    "message": "New"
+  },
+  "statOpened": {
+    "message": "Opened"
+  },
+  "statBlocked": {
+    "message": "Blocked"
+  },
+  "clear": {
+    "message": "Clear"
+  },
+  "selectedCount": {
+    "message": "{{count}} selected"
+  },
+  "selectForBatch": {
+    "message": "Select for batch actions"
+  },
+  "relevanceHigh": {
+    "message": "High relevance"
+  },
+  "relevanceMedium": {
+    "message": "Medium relevance"
+  },
+  "relevanceLow": {
+    "message": "Low relevance"
+  },
+  "copyLink": {
+    "message": "Copy link"
+  },
+  "blocked": {
+    "message": "Blocked"
+  },
+  "blockThisLink": {
+    "message": "Block this link"
+  },
+  "domainBlocked": {
+    "message": "Domain blocked"
+  },
+  "blockThisDomain": {
+    "message": "Block all links from this domain"
+  },
+  "pathPatternBlocked": {
+    "message": "Path pattern blocked"
+  },
+  "blockThisPath": {
+    "message": "Block all links containing \"{{pattern}}\""
+  },
+  "noPathPattern": {
+    "message": "No path pattern available for this URL"
+  },
+  "loadingLinks": {
+    "message": "Loading links..."
+  },
+  "loading": {
+    "message": "Loading..."
+  },
+  "initFailed": {
+    "message": "Initialization failed. Please refresh the page and try again."
+  },
+  "noActiveTab": {
+    "message": "Cannot access the current tab. Make sure a page is open in the browser."
+  },
+  "internalPage": {
+    "message": "This page cannot be accessed. Use this extension on a regular web page."
+  },
+  "invalidLinkData": {
+    "message": "Invalid link data returned"
+  },
+  "fetchFailed": {
+    "message": "Failed to get links. Please refresh the page and try again."
+  },
+  "connectionFailed": {
+    "message": "Connection failed"
+  },
+  "requestTimeout": {
+    "message": "Request timed out"
+  },
+  "emptyNoLinks": {
+    "message": "No links detected on this page"
+  },
+  "emptyAllHidden": {
+    "message": "All links are opened or hidden"
+  },
+  "emptyNoMatch": {
+    "message": "No links matching \"{{query}}\""
+  },
+  "copyFailed": {
+    "message": "❌ Copy failed"
+  },
+  "copyLinkSuccess": {
+    "message": "✅ Link copied to clipboard"
+  },
+  "undo": {
+    "message": "Undo"
+  },
+  "openedLinksCount": {
+    "message": "🔗 Opened {{count}} links"
+  },
+  "blockedLinksCount": {
+    "message": "🚫 Blocked {{count}} links"
+  },
+  "blockedDomainsCount": {
+    "message": "🌐 Blocked {{count}} domains"
+  },
+  "copiedLinksCount": {
+    "message": "✅ Copied {{count}} links"
+  },
+  "allSelectedBlocked": {
+    "message": "All selected links are already blocked"
+  },
+  "allSelectedDomainsBlocked": {
+    "message": "All selected domains are already blocked"
+  },
+  "clearedAllBlocks": {
+    "message": "All blocked items cleared"
+  },
+  "linkAlreadyBlocked": {
+    "message": "This link is already blocked"
+  },
+  "linkBlocked": {
+    "message": "🚫 Link blocked"
+  },
+  "cannotParseDomain": {
+    "message": "Cannot resolve the domain"
+  },
+  "domainAlreadyBlocked": {
+    "message": "This domain is already blocked"
+  },
+  "domainBlockedToast": {
+    "message": "🌐 Blocked domain: {{domain}}"
+  },
+  "undoBlock": {
+    "message": "↩️ Block undone"
+  },
+  "cannotExtractPath": {
+    "message": "Cannot extract a path pattern"
+  },
+  "pathAlreadyBlocked": {
+    "message": "This path pattern is already blocked"
+  },
+  "pathTooShort": {
+    "message": "Path pattern is too short to block"
+  },
+  "pathBlockedToast": {
+    "message": "🔗 Blocked path pattern: {{pattern}}"
+  },
+  "pathUnblocked": {
+    "message": "Path pattern unblocked"
+  },
+  "undoBlockPath": {
+    "message": "↩️ Path pattern block undone"
+  },
+  "undoBlockDomain": {
+    "message": "↩️ Domain block undone"
+  },
+  "linkUnblocked": {
+    "message": "Link unblocked"
+  },
+  "domainUnblocked": {
+    "message": "Domain unblocked"
+  },
+  "clickToUnblockPath": {
+    "message": "Click to unblock path pattern: {{pattern}}"
+  },
+  "clickToUnblockDomain": {
+    "message": "Click to unblock domain: {{domain}}"
+  },
+  "clickToUnblockUrl": {
+    "message": "Click to unblock: {{url}}"
+  },
+  "pageTypeGithubRepo": {
+    "message": "GitHub repository"
+  },
+  "pageTypeGithubIssues": {
+    "message": "GitHub issues"
+  },
+  "pageTypeGithub": {
+    "message": "GitHub"
+  },
+  "pageTypeDocs": {
+    "message": "Documentation"
+  },
+  "pageTypeQa": {
+    "message": "Q&A"
+  },
+  "pageTypeNews": {
+    "message": "News"
+  },
+  "pageTypeBlog": {
+    "message": "Blog post"
+  },
+  "pageTypeEcommerce": {
+    "message": "E-commerce"
+  },
+  "pageTypeVideo": {
+    "message": "Video"
+  },
+  "pageTypeForum": {
+    "message": "Forum"
+  },
+  "pageTypeWiki": {
+    "message": "Wiki"
+  },
+  "pageTypeGeneric": {
+    "message": "Generic page"
+  },
+  "regionMain": {
+    "message": "Main content"
+  },
+  "regionArticle": {
+    "message": "Article"
+  },
+  "regionSection": {
+    "message": "Section"
+  },
+  "regionOther": {
+    "message": "Other"
+  },
+  "regionNav": {
+    "message": "Navigation"
+  },
+  "regionAside": {
+    "message": "Sidebar"
+  },
+  "regionHeader": {
+    "message": "Header"
+  },
+  "regionFooter": {
+    "message": "Footer"
+  },
+  "settingsIntro": {
+    "message": "Configure domain filtering rules to hide links you do not care about"
+  },
+  "filterSettings": {
+    "message": "Filter settings"
+  },
+  "enableFilter": {
+    "message": "Enable domain filtering"
+  },
+  "hideFiltered": {
+    "message": "Hide filtered links (do not show them in the list)"
+  },
+  "presetDomainsTitle": {
+    "message": "Preset blocked domains"
+  },
+  "presetDomainsHint": {
+    "message": "Click a tag to quickly add a common blocked domain"
+  },
+  "customDomainsTitle": {
+    "message": "Custom blocked domains"
+  },
+  "keywordFilterTitle": {
+    "message": "Title keyword filtering"
+  },
+  "hideKeywordFiltered": {
+    "message": "Hide links containing keywords (do not show them in the list)"
+  },
+  "blockedUrlsTitle": {
+    "message": "Blocked links"
+  },
+  "blockedUrlsHint": {
+    "message": "Exact URLs blocked from the popup"
+  },
+  "pathPatternsTitle": {
+    "message": "Path pattern blocking"
+  },
+  "pathPatternsHint": {
+    "message": "Block all links containing a path pattern (e.g. /blog/, /article/), regardless of domain"
+  },
+  "hidePathPatternFiltered": {
+    "message": "Hide links filtered by path pattern (do not show them in the list)"
+  },
+  "clearAllPathPatterns": {
+    "message": "Clear all path patterns"
+  },
+  "batchOperations": {
+    "message": "Batch operations"
+  },
+  "batchAddDomainsLabel": {
+    "message": "Add domains in bulk (one per line)"
+  },
+  "batchAdd": {
+    "message": "Add all"
+  },
+  "clearDomains": {
+    "message": "Clear domains"
+  },
+  "resetToDefault": {
+    "message": "Reset to defaults"
+  },
+  "noFilteredDomains": {
+    "message": "No blocked domains yet"
+  },
+  "noFilteredKeywords": {
+    "message": "No filtered keywords yet"
+  },
+  "noBlockedUrls": {
+    "message": "No blocked links yet"
+  },
+  "noPathPatterns": {
+    "message": "No path patterns yet"
+  },
+  "noPathPatternsHint": {
+    "message": "e.g. /blog/, /article/, /news/"
+  },
+  "loadSettingsFailed": {
+    "message": "Failed to load settings"
+  },
+  "saveSettingsFailed": {
+    "message": "Failed to save settings"
+  },
+  "pleaseEnterDomain": {
+    "message": "Please enter a domain"
+  },
+  "invalidDomain": {
+    "message": "Please enter a valid domain"
+  },
+  "domainAdded": {
+    "message": "Domain added: {{domain}}"
+  },
+  "domainExists": {
+    "message": "Domain already exists"
+  },
+  "domainRemoved": {
+    "message": "Domain removed: {{domain}}"
+  },
+  "domainsAdded": {
+    "message": "Added {{count}} domains"
+  },
+  "noValidDomains": {
+    "message": "No valid domains to add"
+  },
+  "domainListEmpty": {
+    "message": "Domain list is empty"
+  },
+  "confirmClearDomains": {
+    "message": "Clear all blocked domains?"
+  },
+  "domainsCleared": {
+    "message": "All domains cleared"
+  },
+  "confirmReset": {
+    "message": "Reset to defaults? This overwrites your current settings."
+  },
+  "resetDone": {
+    "message": "Defaults restored"
+  },
+  "pleaseEnterKeyword": {
+    "message": "Please enter a keyword"
+  },
+  "keywordAdded": {
+    "message": "Keyword added: {{keyword}}"
+  },
+  "keywordExists": {
+    "message": "Keyword already exists"
+  },
+  "keywordRemoved": {
+    "message": "Keyword removed: {{keyword}}"
+  },
+  "blockedUrlRemoved": {
+    "message": "Blocked link removed"
+  },
+  "blockedUrlListEmpty": {
+    "message": "Blocked link list is empty"
+  },
+  "confirmClearBlockedUrls": {
+    "message": "Clear all blocked links?"
+  },
+  "blockedUrlsCleared": {
+    "message": "All blocked links cleared"
+  },
+  "pleaseEnterPathPattern": {
+    "message": "Please enter a path pattern"
+  },
+  "pathPatternTooShort": {
+    "message": "Path pattern is too short (at least 3 characters)"
+  },
+  "pathPatternAdded": {
+    "message": "Path pattern added: {{pattern}}"
+  },
+  "pathPatternExists": {
+    "message": "Path pattern already exists"
+  },
+  "pathPatternRemoved": {
+    "message": "Path pattern removed: {{pattern}}"
+  },
+  "pathPatternListEmpty": {
+    "message": "Path pattern list is empty"
+  },
+  "confirmClearPathPatterns": {
+    "message": "Clear all path patterns?"
+  },
+  "pathPatternsCleared": {
+    "message": "All path patterns cleared"
+  },
+  "weibo": {
+    "message": "Weibo"
+  },
+  "douyin": {
+    "message": "Douyin"
+  },
+  "bilibili": {
+    "message": "Bilibili"
   }
 }

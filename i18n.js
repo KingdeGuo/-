@@ -46,18 +46,24 @@ class I18n {
    */
   static t(messageKey, substitutions = null) {
     try {
+      if (typeof chrome === 'undefined' || !chrome.i18n || !chrome.i18n.getMessage) {
+        return messageKey;
+      }
+
       let message = chrome.i18n.getMessage(messageKey);
-      
+
+      // 浏览器会按 default_locale 回退；真的没有时返回键名，调用方可用它做兜底判断
       if (!message) {
         console.warn(`Translation key not found: ${messageKey}`);
         return messageKey;
       }
 
-      // 处理替换参数（如果是对象形式）
+      // 处理替换参数（对象形式：{{name}}）
       if (substitutions && typeof substitutions === 'object') {
         Object.entries(substitutions).forEach(([key, value]) => {
-          const placeholder = new RegExp(`{{\\s*${key}\\s*}}`, 'g');
-          message = message.replace(placeholder, value);
+          const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const placeholder = new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, 'g');
+          message = message.replace(placeholder, () => String(value));
         });
       }
 
@@ -89,6 +95,9 @@ class I18n {
       const key = element.getAttribute('data-i18n');
       const type = element.getAttribute('data-i18n-type') || 'text'; // text, title, placeholder
       const translation = this.t(key);
+
+      // 缺少翻译时保留页面里原有的文案，不要把键名显示给用户
+      if (!translation || translation === key) return;
 
       switch (type) {
         case 'text':

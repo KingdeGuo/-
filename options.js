@@ -1,3 +1,15 @@
+/**
+ * 取一条翻译（i18n.js 提供 I18n；这里包一层避免键名写错导致整页崩掉）
+ */
+function t(key, substitutions) {
+    try {
+        return I18n.t(key, substitutions);
+    } catch (e) {
+        console.warn('i18n missing:', key);
+        return key;
+    }
+}
+
 // 默认过滤域名
 const DEFAULT_FILTERED_DOMAINS = [
     'twitter.com',
@@ -109,7 +121,7 @@ class OptionsManager {
             this.renderPathPatternList();
         } catch (error) {
             console.error('加载设置失败:', error);
-            this.showToast('加载设置失败', true);
+            this.showToast(t('loadSettingsFailed'), true);
         }
     }
     
@@ -134,10 +146,10 @@ class OptionsManager {
                 hidePathPatternFiltered: this.hidePathPatternFiltered
             });
             
-            this.showToast('设置已保存');
+            this.showToast(t('saved'));
         } catch (error) {
             console.error('保存设置失败:', error);
-            this.showToast('保存设置失败', true);
+            this.showToast(t('saveSettingsFailed'), true);
         }
     }
     
@@ -244,7 +256,7 @@ class OptionsManager {
         const domain = this.newDomainInput.value.trim();
         
         if (!domain) {
-            this.showToast('请输入域名', true);
+            this.showToast(t('pleaseEnterDomain'), true);
             return;
         }
         
@@ -252,7 +264,7 @@ class OptionsManager {
             await this.addDomainToList(domain);
             this.newDomainInput.value = '';
         } else {
-            this.showToast('请输入有效的域名', true);
+            this.showToast(t('invalidDomain'), true);
         }
     }
     
@@ -265,9 +277,9 @@ class OptionsManager {
             this.renderDomainList();
             this.updatePresetTags();
             await this.saveDomainsToStorage();
-            this.showToast(`已添加域名: ${normalizedDomain}`);
+            this.showToast(t('domainAdded', { domain: normalizedDomain }));
         } else {
-            this.showToast('域名已存在', true);
+            this.showToast(t('domainExists'), true);
         }
     }
     
@@ -313,7 +325,7 @@ class OptionsManager {
             this.renderDomainList();
             this.updatePresetTags();
             await this.saveDomainsToStorage();
-            this.showToast(`已移除域名: ${domain}`);
+            this.showToast(t('domainRemoved', { domain }));
         }
     }
     
@@ -321,7 +333,7 @@ class OptionsManager {
         const input = this.batchInput.value.trim();
         
         if (!input) {
-            this.showToast('请输入域名', true);
+            this.showToast(t('pleaseEnterDomain'), true);
             return;
         }
         
@@ -346,29 +358,29 @@ class OptionsManager {
             this.updatePresetTags();
             this.batchInput.value = '';
             await this.saveDomainsToStorage();
-            this.showToast(`已添加 ${addedCount} 个域名`);
+            this.showToast(t('domainsAdded', { count: addedCount }));
         } else {
-            this.showToast('没有有效的域名可添加', true);
+            this.showToast(t('noValidDomains'), true);
         }
     }
     
     async clearAllDomains() {
         if (this.filteredDomains.length === 0) {
-            this.showToast('域名列表已为空', true);
+            this.showToast(t('domainListEmpty'), true);
             return;
         }
         
-        if (confirm('确定要清空所有过滤域名吗？')) {
+        if (confirm(t('confirmClearDomains'))) {
             this.filteredDomains = [];
             this.renderDomainList();
             this.updatePresetTags();
             await this.saveDomainsToStorage();
-            this.showToast('已清空所有域名');
+            this.showToast(t('domainsCleared'));
         }
     }
     
     async resetToDefault() {
-        if (confirm('确定要恢复默认设置吗？这将覆盖当前的配置。')) {
+        if (confirm(t('confirmReset'))) {
             this.filteredDomains = [...DEFAULT_FILTERED_DOMAINS];
             this.filteredKeywords = [...DEFAULT_FILTERED_KEYWORDS];
             this.filteredUrls = [];
@@ -394,7 +406,7 @@ class OptionsManager {
             this.renderPathPatternList();
             // 必须写回存储，否则刷新/重开选项页后设置会回滚
             await this.saveSettings();
-            this.showToast('已恢复默认设置');
+            this.showToast(t('resetDone'));
         }
     }
     
@@ -402,7 +414,7 @@ class OptionsManager {
         const keyword = this.newKeywordInput.value.trim();
         
         if (!keyword) {
-            this.showToast('请输入关键词', true);
+            this.showToast(t('pleaseEnterKeyword'), true);
             return;
         }
         
@@ -415,9 +427,9 @@ class OptionsManager {
             this.filteredKeywords.push(keyword);
             this.renderKeywordList();
             await this.saveKeywordsToStorage();
-            this.showToast(`已添加关键词: ${keyword}`);
+            this.showToast(t('keywordAdded', { keyword }));
         } else {
-            this.showToast('关键词已存在', true);
+            this.showToast(t('keywordExists'), true);
         }
     }
     
@@ -438,15 +450,36 @@ class OptionsManager {
             this.filteredKeywords.splice(index, 1);
             this.renderKeywordList();
             await this.saveKeywordsToStorage();
-            this.showToast(`已移除关键词: ${keyword}`);
+            this.showToast(t('keywordRemoved', { keyword }));
         }
     }
     
+    /**
+     * 空列表占位。原来直接用 innerHTML 拼中文，现在走 i18n 且不拼 HTML。
+     */
+    renderEmptyHint(container, messageKey, hintKey) {
+        container.textContent = '';
+        if (!messageKey) return;
+
+        const hint = document.createElement('div');
+        hint.style.cssText = 'text-align: center; color: #999; padding: 20px;';
+        hint.textContent = t(messageKey);
+
+        if (hintKey) {
+            const small = document.createElement('small');
+            small.style.cssText = 'color: #bbb;';
+            small.textContent = t(hintKey);
+            hint.appendChild(document.createElement('br'));
+            hint.appendChild(small);
+        }
+        container.appendChild(hint);
+    }
+
     renderKeywordList() {
         this.keywordList.innerHTML = '';
         
         if (this.filteredKeywords.length === 0) {
-            this.keywordList.innerHTML = '<div style="text-align: center; color: #999; padding: 20px;">暂无过滤关键词</div>';
+            this.renderEmptyHint(this.keywordList, 'noFilteredKeywords');
             return;
         }
         
@@ -458,7 +491,7 @@ class OptionsManager {
             spanEl.textContent = keyword;
             
             const btnEl = document.createElement('button');
-            btnEl.textContent = '删除';
+            btnEl.textContent = t('delete');
             btnEl.addEventListener('click', () => this.removeKeyword(keyword));
             
             item.appendChild(spanEl);
@@ -471,7 +504,7 @@ class OptionsManager {
         this.domainList.innerHTML = '';
         
         if (this.filteredDomains.length === 0) {
-            this.domainList.innerHTML = '<div style="text-align: center; color: #999; padding: 20px;">暂无过滤域名</div>';
+            this.renderEmptyHint(this.domainList, 'noFilteredDomains');
             return;
         }
         
@@ -483,7 +516,7 @@ class OptionsManager {
             spanEl.textContent = domain;
             
             const btnEl = document.createElement('button');
-            btnEl.textContent = '删除';
+            btnEl.textContent = t('delete');
             btnEl.addEventListener('click', () => this.removeDomain(domain));
             
             item.appendChild(spanEl);
@@ -510,7 +543,7 @@ class OptionsManager {
         this.filteredUrlList.innerHTML = '';
         
         if (this.filteredUrls.length === 0) {
-            this.filteredUrlList.innerHTML = '<div style="text-align: center; color: #999; padding: 20px;">暂无屏蔽链接</div>';
+            this.renderEmptyHint(this.filteredUrlList, 'noBlockedUrls');
             return;
         }
         
@@ -525,7 +558,7 @@ class OptionsManager {
             spanEl.setAttribute('title', url);
             
             const btnEl = document.createElement('button');
-            btnEl.textContent = '删除';
+            btnEl.textContent = t('delete');
             btnEl.addEventListener('click', () => this.removeFilteredUrl(url));
             
             item.appendChild(spanEl);
@@ -540,21 +573,21 @@ class OptionsManager {
             this.filteredUrls.splice(index, 1);
             this.renderFilteredUrlList();
             await this.saveFilteredUrlsToStorage();
-            this.showToast('已移除屏蔽链接');
+            this.showToast(t('blockedUrlRemoved'));
         }
     }
     
     async clearAllFilteredUrls() {
         if (this.filteredUrls.length === 0) {
-            this.showToast('屏蔽链接列表已为空', true);
+            this.showToast(t('blockedUrlListEmpty'), true);
             return;
         }
         
-        if (confirm('确定要清空所有屏蔽链接吗？')) {
+        if (confirm(t('confirmClearBlockedUrls'))) {
             this.filteredUrls = [];
             this.renderFilteredUrlList();
             await this.saveFilteredUrlsToStorage();
-            this.showToast('已清空所有屏蔽链接');
+            this.showToast(t('blockedUrlsCleared'));
         }
     }
     
@@ -574,11 +607,11 @@ class OptionsManager {
     async addPathPattern() {
         const pattern = this.newPathPatternInput.value.trim();
         if (!pattern) {
-            this.showToast('请输入路径模式', true);
+            this.showToast(t('pleaseEnterPathPattern'), true);
             return;
         }
         if (pattern.length < 3) {
-            this.showToast('路径模式太短（至少3个字符）', true);
+            this.showToast(t('pathPatternTooShort'), true);
             return;
         }
         await this.addPathPatternToList(pattern);
@@ -590,9 +623,9 @@ class OptionsManager {
             this.filteredPathPatterns.push(pattern);
             this.renderPathPatternList();
             await this.savePathPatternsToStorage();
-            this.showToast(`已添加路径模式: ${pattern}`);
+            this.showToast(t('pathPatternAdded', { pattern }));
         } else {
-            this.showToast('路径模式已存在', true);
+            this.showToast(t('pathPatternExists'), true);
         }
     }
     
@@ -602,27 +635,27 @@ class OptionsManager {
             this.filteredPathPatterns.splice(index, 1);
             this.renderPathPatternList();
             await this.savePathPatternsToStorage();
-            this.showToast(`已移除路径模式: ${pattern}`);
+            this.showToast(t('pathPatternRemoved', { pattern }));
         }
     }
     
     async clearAllPathPatterns() {
         if (this.filteredPathPatterns.length === 0) {
-            this.showToast('路径模式列表已为空', true);
+            this.showToast(t('pathPatternListEmpty'), true);
             return;
         }
-        if (confirm('确定要清空所有路径模式吗？')) {
+        if (confirm(t('confirmClearPathPatterns'))) {
             this.filteredPathPatterns = [];
             this.renderPathPatternList();
             await this.savePathPatternsToStorage();
-            this.showToast('已清空所有路径模式');
+            this.showToast(t('pathPatternsCleared'));
         }
     }
     
     renderPathPatternList() {
         this.pathPatternList.innerHTML = '';
         if (this.filteredPathPatterns.length === 0) {
-            this.pathPatternList.innerHTML = '<div style="text-align: center; color: #999; padding: 20px;">暂无路径模式<br><small style="color:#bbb;">例如: /blog/, /article/, /news/</small></div>';
+            this.renderEmptyHint(this.pathPatternList, 'noPathPatterns', 'noPathPatternsHint');
             return;
         }
         this.filteredPathPatterns.forEach(pattern => {
@@ -635,7 +668,7 @@ class OptionsManager {
             spanEl.appendChild(codeEl);
             
             const btnEl = document.createElement('button');
-            btnEl.textContent = '删除';
+            btnEl.textContent = t('delete');
             btnEl.addEventListener('click', () => this.removePathPattern(pattern));
             
             item.appendChild(spanEl);

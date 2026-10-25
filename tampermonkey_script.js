@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         网址获取增强版
 // @namespace    http://tampermonkey.net/
-// @version      1.2
-// @description  获取当前网页中的所有超链接，智能排序、链接去重，分页展示，支持域名过滤、关键词过滤、路径模式过滤，一键屏蔽链接/域名/路径，多选批量操作
+// @version      1.3
+// @description  获取当前网页中的所有超链接，轻量相关性排序、链接去重、分页展示，支持域名/关键词/路径模式过滤，一键屏蔽链接/域名/路径
 // @author       KingdeGuo
 // @match        *://*/*
 // @grant        GM_setValue
@@ -145,6 +145,51 @@
         return IMAGE_EXTENSIONS.has(ext) || MEDIA_EXTENSIONS.has(ext);
     }
 
+    const DOC_EXTENSIONS = new Set(['pdf', 'md', 'docx', 'pptx', 'xlsx', 'csv']);
+
+    // 通用 / 导航式锚文本（这类链接通常不是正文）
+    const GENERIC_ANCHOR = /^(更多|more|点击|click|here|这里|详情|detail|查看|view|link|链接|下一页|上一页|prev|next|»|«|分享|share|收藏|favorite)$/i;
+
+    /**
+     * 轻量相关性打分。
+     *
+     * 用户脚本是「复制粘贴即用」的单文件，没法 @require 扩展里的 ranking.js，
+     * 所以这里只保留最影响观感的几个信号（标题质量、路径深度、同域、追踪参数、
+     * 文档类型），不引入完整的排序引擎。
+     */
+    function scoreLink(link, parsed, pageHostname) {
+        const title = (link.title || '').trim();
+        let score = 0;
+
+        if (title && !/^https?:/i.test(title)) {
+            if (title.length >= 15 && title.length <= 80) score += 20;
+            else if (title.length >= 8) score += 10;
+            else if (title.length >= 3) score += 4;
+            if (GENERIC_ANCHOR.test(title)) score -= 15;
+        } else {
+            score -= 10;
+        }
+
+        const pathname = parsed.pathname;
+        const depth = pathname.split('/').filter(Boolean).length;
+        if (depth >= 2 && depth <= 4) score += 10;
+        else if (depth === 1) score += 4;
+
+        if (pageHostname && parsed.hostname === pageHostname) score += 8;
+
+        let tracking = 0;
+        for (const key of parsed.searchParams.keys()) {
+            if (TRACKING_PARAMS.has(key.toLowerCase())) tracking++;
+        }
+        score -= tracking * 6;
+
+        const dotIndex = pathname.lastIndexOf('.');
+        const ext = dotIndex > -1 ? pathname.slice(dotIndex + 1).toLowerCase() : '';
+        if (DOC_EXTENSIONS.has(ext)) score += 6;
+
+        return score;
+    }
+
     // 获取页面中的所有超链接（已去重，按域名/路径排序）
     //
     // 说明：这里的链接在用户脚本里不参与打分排序，所以不再计算 yPosition /
@@ -156,8 +201,11 @@
         const byDedupKey = new Map();
 
         let currentPageKey = null;
+        let pageHostname = '';
         try {
-            currentPageKey = dedupKeyFromParsed(new URL(window.location.href));
+            const pageUrl = new URL(window.location.href);
+            currentPageKey = dedupKeyFromParsed(pageUrl);
+            pageHostname = pageUrl.hostname;
         } catch (e) { /* ignore */ }
 
         const anchorElements = document.querySelectorAll('a[href]');
@@ -204,6 +252,7 @@
                     hasHashOrQuery: href !== cleanUrl,
                     _sortKey: dedupKey
                 };
+                record.score = scoreLink(record, parsed, pageHostname);
 
                 const existing = byDedupKey.get(dedupKey);
                 if (!existing) {
@@ -220,9 +269,14 @@
             }
         }
 
-        // 稳定输出顺序（域名 + 路径）：去重 Key 已符合该顺序，无需再解析 URL
-        links.sort((a, b) => (a._sortKey < b._sortKey ? -1 : a._sortKey > b._sortKey ? 1 : 0));
-        links.forEach(link => { delete link._sortKey; });
+        // 相关性优先，同分时用去重 Key（协议→主机→路径）保证顺序稳定
+        links.sort((a, b) => (
+            b.score - a.score || (a._sortKey < b._sortKey ? -1 : a._sortKey > b._sortKey ? 1 : 0)
+        ));
+        links.forEach(link => {
+            delete link._sortKey;
+            delete link.score;
+        });
 
         return links;
     }
@@ -393,7 +447,7 @@
             this.filteredPathPatterns = GM_getValue('filteredPathPatterns', []);
             this.selectedUrls = new Set();
             this.currentPage = 1;
-            this.pageSize = 5;
+            this.pageSize = 15;
             this.autoMoveOpened = GM_getValue('autoMoveOpened', true);
             this.hideOpenedLinks = GM_getValue('hideOpenedLinks', true);
             this.hideBlockedLinks = GM_getValue('hideBlockedLinks', true);

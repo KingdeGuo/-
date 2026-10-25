@@ -12,7 +12,7 @@
     "message": "刷新链接"
   },
   "openPageLinks": {
-    "message": "打开本页链接"
+    "message": "打开本页全部链接"
   },
   "settings": {
     "message": "⚙️ 配置"
@@ -21,7 +21,7 @@
     "message": "搜索链接..."
   },
   "page": {
-    "message": "第 {{pageNum}} 页，共 {{totalPages}} 页"
+    "message": "第 {{pageNum}} 页 / 共 {{totalPages}} 页"
   },
   "previousPage": {
     "message": "上一页"
@@ -30,13 +30,13 @@
     "message": "下一页"
   },
   "autoMoveOpened": {
-    "message": "自动将已打开链接移到末尾"
+    "message": "已打开的移至末尾"
   },
   "hideOpenedLinks": {
-    "message": "隐藏已打开链接"
+    "message": "隐藏已打开"
   },
   "hideBlockedLinks": {
-    "message": "隐藏已屏蔽链接"
+    "message": "隐藏已屏蔽"
   },
   "totalLinks": {
     "message": "总链接数"
@@ -72,7 +72,7 @@
     "message": "未打开"
   },
   "copySuccess": {
-    "message": "链接已复制到剪贴板！"
+    "message": "✅ 已复制链接到剪贴板"
   },
   "unselectAll": {
     "message": "取消全选"
@@ -99,7 +99,7 @@
     "message": "清空所有屏蔽"
   },
   "noLinksFound": {
-    "message": "未找到链接"
+    "message": "没有找到链接"
   },
   "configurationTitle": {
     "message": "网址获取 - 配置"
@@ -153,15 +153,438 @@
     "message": "取消"
   },
   "saved": {
-    "message": "设置已保存！"
+    "message": "设置已保存"
   },
   "error": {
     "message": "出错了"
   },
   "enableKeywordFilter": {
-    "message": "启用关键词过滤"
+    "message": "启用标题关键词过滤"
   },
   "enablePathPatternFilter": {
     "message": "启用路径模式过滤"
+  },
+  "refresh": {
+    "message": "刷新"
+  },
+  "configuration": {
+    "message": "配置"
+  },
+  "openAll": {
+    "message": "全部打开"
+  },
+  "openAllInGroup": {
+    "message": "打开所有{{label}}链接"
+  },
+  "groupAllOpened": {
+    "message": "该分组内所有链接已打开"
+  },
+  "statTotal": {
+    "message": "总计"
+  },
+  "statNew": {
+    "message": "新"
+  },
+  "statOpened": {
+    "message": "已开"
+  },
+  "statBlocked": {
+    "message": "屏蔽"
+  },
+  "clear": {
+    "message": "清空"
+  },
+  "selectedCount": {
+    "message": "已选 {{count}} 项"
+  },
+  "selectForBatch": {
+    "message": "选择此项进行批量操作"
+  },
+  "relevanceHigh": {
+    "message": "高相关性"
+  },
+  "relevanceMedium": {
+    "message": "中等相关性"
+  },
+  "relevanceLow": {
+    "message": "低相关性"
+  },
+  "copyLink": {
+    "message": "复制链接"
+  },
+  "blocked": {
+    "message": "已屏蔽"
+  },
+  "blockThisLink": {
+    "message": "屏蔽此链接"
+  },
+  "domainBlocked": {
+    "message": "该域名已屏蔽"
+  },
+  "blockThisDomain": {
+    "message": "屏蔽此域名下所有链接"
+  },
+  "pathPatternBlocked": {
+    "message": "该路径模式已屏蔽"
+  },
+  "blockThisPath": {
+    "message": "屏蔽所有包含 \"{{pattern}}\" 的链接"
+  },
+  "noPathPattern": {
+    "message": "URL 无可用路径模式"
+  },
+  "loadingLinks": {
+    "message": "正在获取链接..."
+  },
+  "loading": {
+    "message": "加载中..."
+  },
+  "initFailed": {
+    "message": "初始化失败，请刷新页面重试"
+  },
+  "noActiveTab": {
+    "message": "无法获取当前标签页，请确保您在浏览器中打开了一个页面"
+  },
+  "internalPage": {
+    "message": "无法访问浏览器内部页面，请在普通网页上使用此扩展"
+  },
+  "invalidLinkData": {
+    "message": "返回的链接数据无效"
+  },
+  "fetchFailed": {
+    "message": "无法获取链接，请刷新页面后重试"
+  },
+  "connectionFailed": {
+    "message": "连接失败"
+  },
+  "requestTimeout": {
+    "message": "请求超时"
+  },
+  "emptyNoLinks": {
+    "message": "当前页面没有检测到链接"
+  },
+  "emptyAllHidden": {
+    "message": "所有链接已打开或已隐藏"
+  },
+  "emptyNoMatch": {
+    "message": "没有找到匹配 \"{{query}}\" 的链接"
+  },
+  "copyFailed": {
+    "message": "❌ 复制失败"
+  },
+  "copyLinkSuccess": {
+    "message": "✅ 已复制链接到剪贴板"
+  },
+  "undo": {
+    "message": "撤销"
+  },
+  "openedLinksCount": {
+    "message": "🔗 已打开 {{count}} 个链接"
+  },
+  "blockedLinksCount": {
+    "message": "🚫 已屏蔽 {{count}} 个链接"
+  },
+  "blockedDomainsCount": {
+    "message": "🌐 已屏蔽 {{count}} 个域名"
+  },
+  "copiedLinksCount": {
+    "message": "✅ 已复制 {{count}} 个链接"
+  },
+  "allSelectedBlocked": {
+    "message": "所选链接已全部屏蔽"
+  },
+  "allSelectedDomainsBlocked": {
+    "message": "所选域名已全部屏蔽"
+  },
+  "clearedAllBlocks": {
+    "message": "已清空所有屏蔽项目"
+  },
+  "linkAlreadyBlocked": {
+    "message": "该链接已在屏蔽列表中"
+  },
+  "linkBlocked": {
+    "message": "🚫 已屏蔽链接"
+  },
+  "cannotParseDomain": {
+    "message": "无法解析域名"
+  },
+  "domainAlreadyBlocked": {
+    "message": "该域名已在屏蔽列表中"
+  },
+  "domainBlockedToast": {
+    "message": "🌐 已屏蔽域名: {{domain}}"
+  },
+  "undoBlock": {
+    "message": "↩️ 已撤销屏蔽"
+  },
+  "cannotExtractPath": {
+    "message": "无法提取路径模式"
+  },
+  "pathAlreadyBlocked": {
+    "message": "该路径模式已在屏蔽列表中"
+  },
+  "pathTooShort": {
+    "message": "路径模式太短，无法屏蔽"
+  },
+  "pathBlockedToast": {
+    "message": "🔗 已屏蔽路径模式: {{pattern}}"
+  },
+  "pathUnblocked": {
+    "message": "已取消路径模式屏蔽"
+  },
+  "undoBlockPath": {
+    "message": "↩️ 已撤销路径模式屏蔽"
+  },
+  "undoBlockDomain": {
+    "message": "↩️ 已撤销域名屏蔽"
+  },
+  "linkUnblocked": {
+    "message": "已取消屏蔽"
+  },
+  "domainUnblocked": {
+    "message": "已取消域名屏蔽"
+  },
+  "clickToUnblockPath": {
+    "message": "点击取消路径模式屏蔽: {{pattern}}"
+  },
+  "clickToUnblockDomain": {
+    "message": "点击取消域名屏蔽: {{domain}}"
+  },
+  "clickToUnblockUrl": {
+    "message": "点击取消屏蔽: {{url}}"
+  },
+  "pageTypeGithubRepo": {
+    "message": "GitHub 仓库"
+  },
+  "pageTypeGithubIssues": {
+    "message": "GitHub Issues"
+  },
+  "pageTypeGithub": {
+    "message": "GitHub"
+  },
+  "pageTypeDocs": {
+    "message": "技术文档"
+  },
+  "pageTypeQa": {
+    "message": "问答社区"
+  },
+  "pageTypeNews": {
+    "message": "新闻资讯"
+  },
+  "pageTypeBlog": {
+    "message": "博客文章"
+  },
+  "pageTypeEcommerce": {
+    "message": "电商"
+  },
+  "pageTypeVideo": {
+    "message": "视频"
+  },
+  "pageTypeForum": {
+    "message": "论坛"
+  },
+  "pageTypeWiki": {
+    "message": "百科"
+  },
+  "pageTypeGeneric": {
+    "message": "通用页面"
+  },
+  "regionMain": {
+    "message": "主内容"
+  },
+  "regionArticle": {
+    "message": "文章"
+  },
+  "regionSection": {
+    "message": "分区"
+  },
+  "regionOther": {
+    "message": "其他"
+  },
+  "regionNav": {
+    "message": "导航"
+  },
+  "regionAside": {
+    "message": "侧边栏"
+  },
+  "regionHeader": {
+    "message": "页头"
+  },
+  "regionFooter": {
+    "message": "页脚"
+  },
+  "settingsIntro": {
+    "message": "配置域名过滤规则，过滤掉不需要关注的网址"
+  },
+  "filterSettings": {
+    "message": "过滤设置"
+  },
+  "enableFilter": {
+    "message": "启用域名过滤"
+  },
+  "hideFiltered": {
+    "message": "隐藏被过滤的链接（不显示在列表中）"
+  },
+  "presetDomainsTitle": {
+    "message": "预设过滤域名"
+  },
+  "presetDomainsHint": {
+    "message": "点击标签快速添加常用过滤域名"
+  },
+  "customDomainsTitle": {
+    "message": "自定义过滤域名"
+  },
+  "keywordFilterTitle": {
+    "message": "标题关键词过滤"
+  },
+  "hideKeywordFiltered": {
+    "message": "隐藏包含关键词的链接（不显示在列表中）"
+  },
+  "blockedUrlsTitle": {
+    "message": "屏蔽链接"
+  },
+  "blockedUrlsHint": {
+    "message": "从弹出窗口中添加的精确 URL 屏蔽列表"
+  },
+  "pathPatternsTitle": {
+    "message": "路径模式屏蔽"
+  },
+  "pathPatternsHint": {
+    "message": "屏蔽包含特定路径模式的所有链接（如 /blog/, /article/），不受域名限制"
+  },
+  "hidePathPatternFiltered": {
+    "message": "隐藏被路径模式过滤的链接（不显示在列表中）"
+  },
+  "clearAllPathPatterns": {
+    "message": "清空所有路径模式"
+  },
+  "batchOperations": {
+    "message": "批量操作"
+  },
+  "batchAddDomainsLabel": {
+    "message": "批量添加域名（每行一个）"
+  },
+  "batchAdd": {
+    "message": "批量添加"
+  },
+  "clearDomains": {
+    "message": "清空域名"
+  },
+  "resetToDefault": {
+    "message": "恢复默认"
+  },
+  "noFilteredDomains": {
+    "message": "暂无过滤域名"
+  },
+  "noFilteredKeywords": {
+    "message": "暂无过滤关键词"
+  },
+  "noBlockedUrls": {
+    "message": "暂无屏蔽链接"
+  },
+  "noPathPatterns": {
+    "message": "暂无路径模式"
+  },
+  "noPathPatternsHint": {
+    "message": "例如: /blog/, /article/, /news/"
+  },
+  "loadSettingsFailed": {
+    "message": "加载设置失败"
+  },
+  "saveSettingsFailed": {
+    "message": "保存设置失败"
+  },
+  "pleaseEnterDomain": {
+    "message": "请输入域名"
+  },
+  "invalidDomain": {
+    "message": "请输入有效的域名"
+  },
+  "domainAdded": {
+    "message": "已添加域名: {{domain}}"
+  },
+  "domainExists": {
+    "message": "域名已存在"
+  },
+  "domainRemoved": {
+    "message": "已移除域名: {{domain}}"
+  },
+  "domainsAdded": {
+    "message": "已添加 {{count}} 个域名"
+  },
+  "noValidDomains": {
+    "message": "没有有效的域名可添加"
+  },
+  "domainListEmpty": {
+    "message": "域名列表已为空"
+  },
+  "confirmClearDomains": {
+    "message": "确定要清空所有过滤域名吗？"
+  },
+  "domainsCleared": {
+    "message": "已清空所有域名"
+  },
+  "confirmReset": {
+    "message": "确定要恢复默认设置吗？这将覆盖当前的配置。"
+  },
+  "resetDone": {
+    "message": "已恢复默认设置"
+  },
+  "pleaseEnterKeyword": {
+    "message": "请输入关键词"
+  },
+  "keywordAdded": {
+    "message": "已添加关键词: {{keyword}}"
+  },
+  "keywordExists": {
+    "message": "关键词已存在"
+  },
+  "keywordRemoved": {
+    "message": "已移除关键词: {{keyword}}"
+  },
+  "blockedUrlRemoved": {
+    "message": "已移除屏蔽链接"
+  },
+  "blockedUrlListEmpty": {
+    "message": "屏蔽链接列表已为空"
+  },
+  "confirmClearBlockedUrls": {
+    "message": "确定要清空所有屏蔽链接吗？"
+  },
+  "blockedUrlsCleared": {
+    "message": "已清空所有屏蔽链接"
+  },
+  "pleaseEnterPathPattern": {
+    "message": "请输入路径模式"
+  },
+  "pathPatternTooShort": {
+    "message": "路径模式太短（至少3个字符）"
+  },
+  "pathPatternAdded": {
+    "message": "已添加路径模式: {{pattern}}"
+  },
+  "pathPatternExists": {
+    "message": "路径模式已存在"
+  },
+  "pathPatternRemoved": {
+    "message": "已移除路径模式: {{pattern}}"
+  },
+  "pathPatternListEmpty": {
+    "message": "路径模式列表已为空"
+  },
+  "confirmClearPathPatterns": {
+    "message": "确定要清空所有路径模式吗？"
+  },
+  "pathPatternsCleared": {
+    "message": "已清空所有路径模式"
+  },
+  "weibo": {
+    "message": "微博"
+  },
+  "douyin": {
+    "message": "抖音"
+  },
+  "bilibili": {
+    "message": "B站"
   }
 }

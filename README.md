@@ -44,6 +44,11 @@ Perfect for:
 | **🌍 Multi-Language** | English & 中文 supported natively |
 | **💾 Session Memory** | Remembers opened links, never repeat |
 
+### 🌍 Language
+
+The extension UI follows your browser's UI language: **English** and **简体中文** are bundled
+(`_locales/` + `chrome.i18n`). The Tampermonkey userscript is Chinese-only.
+
 ### 🧠 Ranking Engine
 
 The built-in ranking engine uses a three-dimensional adaptive approach:
@@ -115,6 +120,11 @@ cd WebLinkSniffer
 | **🔍 实时搜索** | 输入时即时查找链接 |
 | **🌍 多语言** | 原生支持英文和中文 |
 | **💾 会话记忆** | 记住已打开链接，避免重复 |
+
+### 🌍 多语言
+
+扩展界面跟随浏览器 UI 语言，内置**英文**与**简体中文**（`_locales/` + `chrome.i18n`）。
+Tampermonkey 用户脚本目前仅中文。
 
 ### 🧠 排序引擎
 

@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>网址获取 - 配置</title>
+    <title data-i18n="configurationTitle"></title>
+    <script src="i18n.js"></script>
     <style>
         * {
             margin: 0;
@@ -284,117 +285,117 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>网址获取配置</h1>
-            <p>配置域名过滤规则，过滤掉不需要关注的网址</p>
+            <h1 data-i18n="configurationTitle">网址获取配置</h1>
+            <p data-i18n="settingsIntro">配置域名过滤规则，过滤掉不需要关注的网址</p>
         </div>
 
         <div class="content">
             <div class="section">
-                <h2 class="section-title">过滤设置</h2>
+                <h2 class="section-title" data-i18n="filterSettings">过滤设置</h2>
                 <div class="checkbox-group">
                     <input type="checkbox" id="enableFilter" checked>
-                    <label for="enableFilter">启用域名过滤</label>
+                    <label for="enableFilter" data-i18n="enableFilter">启用域名过滤</label>
                 </div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="hideFiltered" checked>
-                    <label for="hideFiltered">隐藏被过滤的链接（不显示在列表中）</label>
+                    <label for="hideFiltered" data-i18n="hideFiltered">隐藏被过滤的链接（不显示在列表中）</label>
                 </div>
             </div>
 
             <div class="section">
-                <h2 class="section-title">预设过滤域名</h2>
-                <p style="font-size: 14px; color: #666; margin-bottom: 10px;">点击标签快速添加常用过滤域名</p>
+                <h2 class="section-title" data-i18n="presetDomainsTitle">预设过滤域名</h2>
+                <p style="font-size: 14px; color: #666; margin-bottom: 10px;" data-i18n="presetDomainsHint">点击标签快速添加常用过滤域名</p>
                 <div class="preset-domains" id="presetDomains">
                     <span class="preset-tag" data-domain="twitter.com">Twitter</span>
                     <span class="preset-tag" data-domain="x.com">X (Twitter)</span>
                     <span class="preset-tag" data-domain="facebook.com">Facebook</span>
                     <span class="preset-tag" data-domain="instagram.com">Instagram</span>
                     <span class="preset-tag" data-domain="tiktok.com">TikTok</span>
-                    <span class="preset-tag" data-domain="weibo.com">微博</span>
-                    <span class="preset-tag" data-domain="douyin.com">抖音</span>
-                    <span class="preset-tag" data-domain="bilibili.com">B站</span>
+                    <span class="preset-tag" data-domain="weibo.com" data-i18n="weibo">微博</span>
+                    <span class="preset-tag" data-domain="douyin.com" data-i18n="douyin">抖音</span>
+                    <span class="preset-tag" data-domain="bilibili.com" data-i18n="bilibili">B站</span>
                 </div>
             </div>
 
             <div class="section">
-                <h2 class="section-title">自定义过滤域名</h2>
+                <h2 class="section-title" data-i18n="customDomainsTitle">自定义过滤域名</h2>
                 <div class="domain-list" id="domainList">
                     <!-- 域名列表将在这里动态生成 -->
                 </div>
                 <div class="add-domain">
-                    <input type="text" id="newDomain" placeholder="输入域名，例如：example.com">
-                    <button id="addDomainBtn">添加域名</button>
+                    <input type="text" id="newDomain" placeholder="输入域名，例如：example.com" data-i18n="enterDomain" data-i18n-type="placeholder">
+                    <button id="addDomainBtn" data-i18n="addDomain">添加域名</button>
                 </div>
             </div>
 
             <div class="section">
-                <h2 class="section-title">标题关键词过滤</h2>
+                <h2 class="section-title" data-i18n="keywordFilterTitle">标题关键词过滤</h2>
                 <div class="checkbox-group">
                     <input type="checkbox" id="enableKeywordFilter">
-                    <label for="enableKeywordFilter">启用标题关键词过滤</label>
+                    <label for="enableKeywordFilter" data-i18n="enableKeywordFilter">启用标题关键词过滤</label>
                 </div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="hideKeywordFiltered" checked>
-                    <label for="hideKeywordFiltered">隐藏包含关键词的链接（不显示在列表中）</label>
+                    <label for="hideKeywordFiltered" data-i18n="hideKeywordFiltered">隐藏包含关键词的链接（不显示在列表中）</label>
                 </div>
                 <div class="domain-list" id="keywordList">
                     <!-- 关键词列表将在这里动态生成 -->
                 </div>
                 <div class="add-domain">
-                    <input type="text" id="newKeyword" placeholder="输入关键词，例如：广告">
-                    <button id="addKeywordBtn">添加关键词</button>
+                    <input type="text" id="newKeyword" placeholder="输入关键词，例如：广告" data-i18n="enterKeyword" data-i18n-type="placeholder">
+                    <button id="addKeywordBtn" data-i18n="addKeyword">添加关键词</button>
                 </div>
             </div>
 
             <div class="section">
-                <h2 class="section-title">屏蔽链接</h2>
-                <p style="font-size: 14px; color: #666; margin-bottom: 10px;">从弹出窗口中添加的精确 URL 屏蔽列表</p>
+                <h2 class="section-title" data-i18n="blockedUrlsTitle">屏蔽链接</h2>
+                <p style="font-size: 14px; color: #666; margin-bottom: 10px;" data-i18n="blockedUrlsHint">从弹出窗口中添加的精确 URL 屏蔽列表</p>
                 <div class="domain-list" id="filteredUrlList">
                     <!-- 屏蔽链接列表将在这里动态生成 -->
                 </div>
                 <div style="margin-top: 10px;">
-                    <button class="btn btn-danger" id="clearFilteredUrlsBtn" style="width: auto; flex: none;">清空所有屏蔽链接</button>
+                    <button class="btn btn-danger" id="clearFilteredUrlsBtn" style="width: auto; flex: none;" data-i18n="clearAllBlockedLinks">清空所有屏蔽链接</button>
                 </div>
             </div>
 
             <div class="section">
-                <h2 class="section-title">路径模式屏蔽</h2>
-                <p style="font-size: 14px; color: #666; margin-bottom: 10px;">屏蔽包含特定路径模式的所有链接（如 /blog/, /article/），不受域名限制</p>
+                <h2 class="section-title" data-i18n="pathPatternsTitle">路径模式屏蔽</h2>
+                <p style="font-size: 14px; color: #666; margin-bottom: 10px;" data-i18n="pathPatternsHint">屏蔽包含特定路径模式的所有链接（如 /blog/, /article/），不受域名限制</p>
                 <div class="checkbox-group">
                     <input type="checkbox" id="enablePathPatternFilter" checked>
-                    <label for="enablePathPatternFilter">启用路径模式过滤</label>
+                    <label for="enablePathPatternFilter" data-i18n="enablePathPatternFilter">启用路径模式过滤</label>
                 </div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="hidePathPatternFiltered" checked>
-                    <label for="hidePathPatternFiltered">隐藏被路径模式过滤的链接（不显示在列表中）</label>
+                    <label for="hidePathPatternFiltered" data-i18n="hidePathPatternFiltered">隐藏被路径模式过滤的链接（不显示在列表中）</label>
                 </div>
                 <div class="domain-list" id="pathPatternList">
                     <!-- 路径模式列表将在这里动态生成 -->
                 </div>
                 <div class="add-domain">
-                    <input type="text" id="newPathPattern" placeholder="输入路径模式，例如：/blog/">
-                    <button id="addPathPatternBtn">添加路径模式</button>
+                    <input type="text" id="newPathPattern" placeholder="输入路径模式，例如：/blog/" data-i18n="enterPathPattern" data-i18n-type="placeholder">
+                    <button id="addPathPatternBtn" data-i18n="addPathPattern">添加路径模式</button>
                 </div>
                 <div style="margin-top: 10px;">
-                    <button class="btn btn-danger" id="clearPathPatternsBtn" style="width: auto; flex: none;">清空所有路径模式</button>
+                    <button class="btn btn-danger" id="clearPathPatternsBtn" style="width: auto; flex: none;" data-i18n="clearAllPathPatterns">清空所有路径模式</button>
                 </div>
             </div>
 
             <div class="section">
-                <h2 class="section-title">批量操作</h2>
+                <h2 class="section-title" data-i18n="batchOperations">批量操作</h2>
                 <div class="input-group">
-                    <label for="batchInput">批量添加域名（每行一个）</label>
+                    <label for="batchInput" data-i18n="batchAddDomainsLabel">批量添加域名（每行一个）</label>
                     <textarea id="batchInput" rows="4" style="width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 14px; resize: vertical;"></textarea>
                 </div>
                 <div class="btn-group">
-                    <button class="btn btn-primary" id="batchAddBtn">批量添加</button>
-                    <button class="btn btn-danger" id="clearAllBtn">清空域名</button>
+                    <button class="btn btn-primary" id="batchAddBtn" data-i18n="batchAdd">批量添加</button>
+                    <button class="btn btn-danger" id="clearAllBtn" data-i18n="clearDomains">清空域名</button>
                 </div>
             </div>
 
             <div class="btn-group">
-                <button class="btn btn-primary" id="saveBtn">保存设置</button>
-                <button class="btn btn-secondary" id="resetBtn">恢复默认</button>
+                <button class="btn btn-primary" id="saveBtn" data-i18n="save">保存设置</button>
+                <button class="btn btn-secondary" id="resetBtn" data-i18n="resetToDefault">恢复默认</button>
             </div>
         </div>
     </div>
