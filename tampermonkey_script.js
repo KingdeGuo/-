@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网址获取增强版
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @description  获取当前网页中的所有超链接，智能排序、链接去重，分页展示，支持域名过滤、关键词过滤、路径模式过滤，一键屏蔽链接/域名/路径，多选批量操作
 // @author       KingdeGuo
 // @match        *://*/*
@@ -12,437 +12,291 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
 // @grant        GM_openInTab
+// @grant        GM_setClipboard
 // @run-at       document-end
 // ==/UserScript==
 
 (function() {
     'use strict';
 
-    // 不影响页面内容的无关查询参数（追踪、回复交互、时间戳等）
-    function getInsignificantParams() {
-        return new Set([
-            // 评论/回复交互参数
-            'replyto', 'replytocom', 'comment_id', 'commentid', 'showcomment',
-            // 营销/追踪参数
-            'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
-            'utm_id', 'utm_source_platform', 'utm_creative_format', 'utm_marketing_tactic',
-            'fbclid', 'gclid', 'msclkid', 'dclid', 'twclid',
-            'igshid', 'mc_cid', 'mc_eid',
-            'ref', 'source', 'ref_src', 'ref_url', 'referrer',
-            '_ga', '_gl', '_gcl_au', '_gac_ua', '_hsenc', '_hsmi',
-            'ck_subscriber_id', 'mkt_tok', 'vero_id', 'wickedid',
-            'yclid', 'oly_enc_id', 'oly_anon_id',
-            'trk', 'trkcampaign',
-            // 时间戳/缓存破坏参数
-            't', 'timestamp', 'rand', 'random', 'nocache', '_', 'ver', 'v',
-            // 社交媒体分享参数
-            'share', 'sfnsn', 'sngid', 'si',
-            // 其他无关参数
-            'feature', 'embeds_referring_origin', 'embeds_referring',
-            'context', 'affiliate',
-        ]);
+    const MAX_FILTERED = 500;        // 屏蔽列表上限（与扩展保持一致）
+    const MAX_OPENED_LINKS = 5000;   // 已打开记录上限，避免无限增长
+
+    // 与页面内容无关的追踪 / 缓存 / 交互参数（只用于 dedup，不会改写展示的链接）
+    //
+    // ⚠️ 不要往这里加 v / t / ver / timestamp / page 这类参数：
+    //    YouTube 的 ?v=ID、API 的 ?v=2、分页的 ?page=2 都靠参数决定内容，
+    //    一旦剥离，不同页面会被算成同一个链接而被去重丢掉。
+    const TRACKING_PARAMS = new Set([
+        // 营销 / 广告投放
+        'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id',
+        'utm_source_platform', 'utm_creative_format', 'utm_marketing_tactic',
+        'fbclid', 'gclid', 'msclkid', 'dclid', 'twclid', 'yclid', 'igshid',
+        'mc_cid', 'mc_eid', 'mkt_tok', 'vero_id', 'wickedid', 'ck_subscriber_id',
+        'oly_enc_id', 'oly_anon_id', 'trk', 'trkcampaign',
+        '_ga', '_gl', '_gcl_au', '_hsenc', '_hsmi',
+        // 来源 / 推荐
+        'ref', 'ref_src', 'ref_url', 'referrer', 'source', 'si',
+        // 缓存破坏
+        '_', 'nocache', 'rand', 'random',
+        // 评论 / 回复交互（WordPress 等，同一篇文章的重复链接）
+        'replyto', 'replytocom', 'comment_id', 'commentid', 'showcomment'
+    ]);
+
+    const IMAGE_EXTENSIONS = new Set([
+        '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.svg', '.webp',
+        '.ico', '.tiff', '.tif', '.avif', '.heic', '.heif'
+    ]);
+    const MEDIA_EXTENSIONS = new Set([
+        '.mp4', '.mp3', '.avi', '.mov', '.wmv', '.flv', '.webm',
+        '.ogg', '.wav', '.m4a', '.m4v', '.mkv', '.3gp'
+    ]);
+
+    // 哈希路由（#/route、#!/route）属于页面身份的一部分，不能当作锚点剥离
+    function isRouteHash(hash) {
+        return typeof hash === 'string' && hash.length > 2 && /^#!?\//.test(hash);
     }
 
-    // 剥离不影响页面内容的无关查询参数
+    // 返回剥离追踪参数后的 search（不带参数时返回空字符串）
+    function searchWithoutTrackingParams(parsed) {
+        if (!parsed.search) return '';
+
+        const kept = [];
+        for (const [key, value] of parsed.searchParams) {
+            if (!TRACKING_PARAMS.has(key.toLowerCase())) kept.push([key, value]);
+        }
+        if (kept.length === parsed.searchParams.size) return parsed.search;
+        if (kept.length === 0) return '';
+
+        const params = new URLSearchParams();
+        kept.forEach(([key, value]) => params.append(key, value));
+        return '?' + params.toString();
+    }
+
+    // URL 的基础部分：去掉尾部斜杠、锚点（哈希路由除外）和追踪参数
+    function baseUrlFromParsed(parsed) {
+        let pathname = parsed.pathname;
+        if (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
+
+        const hash = isRouteHash(parsed.hash) ? parsed.hash : '';
+        return parsed.origin + pathname + searchWithoutTrackingParams(parsed) + hash;
+    }
+
+    // 去重 Key：在 baseUrl 基础上再规范化 http→https 与 www. 前缀
+    function dedupKeyFromParsed(parsed) {
+        let pathname = parsed.pathname;
+        if (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
+
+        const protocol = parsed.protocol === 'http:' ? 'https:' : parsed.protocol;
+        const host = parsed.hostname.startsWith('www.') ? parsed.hostname.slice(4) : parsed.hostname;
+        const port = parsed.port ? ':' + parsed.port : '';
+        const hash = isRouteHash(parsed.hash) ? parsed.hash : '';
+
+        return protocol + '//' + host + port + pathname + searchWithoutTrackingParams(parsed) + hash;
+    }
+
     function stripInsignificantParams(url) {
         try {
-            const urlObj = new URL(url);
-            if (!urlObj.search || urlObj.search === '') {
-                return url;
-            }
-            const insignificant = getInsignificantParams();
-            let changed = false;
-            for (const key of [...urlObj.searchParams.keys()]) {
-                if (insignificant.has(key.toLowerCase())) {
-                    urlObj.searchParams.delete(key);
-                    changed = true;
-                }
-            }
-            return changed ? urlObj.toString() : url;
+            const parsed = new URL(url);
+            if (!parsed.search) return url;
+            const search = searchWithoutTrackingParams(parsed);
+            if (search === parsed.search) return url;
+            parsed.search = search;
+            return parsed.toString();
         } catch (e) {
             return url;
         }
     }
 
-    // 获取URL的基础部分（去除锚点/hash + 无关查询参数），用于判断相同页面的不同定位子模块
     function getBaseUrl(url) {
-        const cleaned = stripInsignificantParams(url);
         try {
-            const urlObj = new URL(cleaned);
-            urlObj.hash = '';
-            let pathname = urlObj.pathname;
-            if (pathname.endsWith('/') && pathname !== '/') {
-                pathname = pathname.slice(0, -1);
-            }
-            return urlObj.origin + pathname + urlObj.search;
+            return baseUrlFromParsed(new URL(url));
         } catch (e) {
-            let baseUrl = cleaned;
-            const hashIndex = baseUrl.indexOf('#');
-            if (hashIndex > -1) {
-                baseUrl = baseUrl.substring(0, hashIndex);
-            }
-            if (baseUrl.endsWith('/') && baseUrl !== '/') {
-                baseUrl = baseUrl.slice(0, -1);
-            }
-            return baseUrl;
+            let base = String(url);
+            const hashIndex = base.indexOf('#');
+            if (hashIndex > -1) base = base.substring(0, hashIndex);
+            if (base.length > 1 && base.endsWith('/')) base = base.slice(0, -1);
+            return base;
         }
     }
 
-    // 获取用于去重的规范化 Key（在 baseUrl 基础上进一步规范化协议和 www 前缀）
     function getDedupKey(url) {
-        const baseUrl = getBaseUrl(url);
         try {
-            const urlObj = new URL(baseUrl);
-            // http → https 协议升级
-            if (urlObj.protocol === 'http:') {
-                urlObj.protocol = 'https:';
-            }
-            // 去除 www. 前缀
-            if (urlObj.hostname.startsWith('www.')) {
-                urlObj.hostname = urlObj.hostname.slice(4);
-            }
-            return urlObj.origin + urlObj.pathname + urlObj.search;
+            return dedupKeyFromParsed(new URL(url));
         } catch (e) {
-            return baseUrl;
+            return getBaseUrl(url);
         }
     }
 
-    // 检查URL是否是图片或媒体资源
+    // 检查 URL 是否是图片或媒体资源
     function isMediaResource(url) {
+        let pathname;
         try {
-            const urlLower = url.toLowerCase();
-
-            // 常见图片扩展名
-            const imageExtensions = [
-                '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.svg', '.webp',
-                '.ico', '.tiff', '.tif', '.avif', '.heic', '.heif'
-            ];
-
-            // 常见媒体资源扩展名（视频、音频等）
-            const mediaExtensions = [
-                '.mp4', '.mp3', '.avi', '.mov', '.wmv', '.flv', '.webm',
-                '.ogg', '.wav', '.m4a', '.m4v', '.mkv', '.3gp'
-            ];
-
-            // 检查是否包含图片或媒体扩展名
-            const allExtensions = [...imageExtensions, ...mediaExtensions];
-            for (const ext of allExtensions) {
-                // 检查URL路径部分是否以扩展名结尾（忽略查询参数）
-                const urlWithoutQuery = urlLower.split('?')[0];
-                if (urlWithoutQuery.endsWith(ext)) {
-                    return true;
-                }
-            }
-
-            // 检查常见的图片/媒体资源路径模式
-            const mediaPatterns = [
-                /\/images?\//i,
-                /\/img\//i,
-                /\/photos?\//i,
-                /\/pictures?\//i,
-                /\/thumbnails?\//i,
-                /\/thumb\//i,
-                /\/media\//i,
-                /\/assets\//i,
-                /\/uploads?\//i,
-                /\/static\//i,
-                /\/resources?\//i
-            ];
-
-            // 如果URL路径包含媒体相关目录且有图片扩展名
-            for (const pattern of mediaPatterns) {
-                if (pattern.test(url)) {
-                    // 进一步检查是否可能是图片文件
-                    const urlWithoutQuery = urlLower.split('?')[0];
-                    const hasImageExt = imageExtensions.some(ext => urlWithoutQuery.endsWith(ext));
-                    if (hasImageExt) {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            pathname = typeof url === 'string' ? new URL(url).pathname : url.pathname;
         } catch (e) {
             return false;
         }
+        if (!pathname) return false;
+
+        const dotIndex = pathname.lastIndexOf('.');
+        if (dotIndex === -1) return false;
+
+        const ext = pathname.slice(dotIndex).toLowerCase();
+        return IMAGE_EXTENSIONS.has(ext) || MEDIA_EXTENSIONS.has(ext);
     }
 
-    // 获取页面中的所有超链接
+    // 获取页面中的所有超链接（已去重，按域名/路径排序）
+    //
+    // 说明：这里的链接在用户脚本里不参与打分排序，所以不再计算 yPosition /
+    // isContentArea —— 那需要为每个 <a> 触发一次 getBoundingClientRect（强制布局），
+    // 在链接多的页面上非常昂贵，而结果从来没有人读取。
     function getAllLinks() {
         const links = [];
-        const seenUrls = new Set();
-        const baseUrlMap = new Map(); // 用于跟踪基础URL及其对应的链接
+        const seenHrefs = new Set();
+        const byDedupKey = new Map();
 
-        // 获取所有 <a> 标签
+        let currentPageKey = null;
+        try {
+            currentPageKey = dedupKeyFromParsed(new URL(window.location.href));
+        } catch (e) { /* ignore */ }
+
         const anchorElements = document.querySelectorAll('a[href]');
 
-        anchorElements.forEach(anchor => {
+        for (let i = 0; i < anchorElements.length; i++) {
+            const anchor = anchorElements[i];
             try {
                 const href = anchor.href;
+                if (!href) continue;
 
-                // 过滤掉无效的链接
-                if (!href || href === '#' || href.startsWith('javascript:') || href.startsWith('mailto:')) {
-                    return;
+                let parsed;
+                try {
+                    parsed = new URL(href);
+                } catch (e) {
+                    continue;
                 }
 
-                // 过滤掉图片和媒体资源链接
-                if (isMediaResource(href)) {
-                    return;
-                }
+                // 只保留可以用普通标签页打开的 http(s) 链接
+                if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+                if (isMediaResource(parsed)) continue;
+                if (seenHrefs.has(href)) continue;
 
-                // 完全相同的URL去重
-                if (seenUrls.has(href)) {
-                    return;
-                }
+                const dedupKey = dedupKeyFromParsed(parsed);
+                // 指向当前页面自身的链接（含 #anchors）没有意义
+                if (dedupKey === currentPageKey) continue;
 
-                seenUrls.add(href);
+                seenHrefs.add(href);
 
-                // 获取链接标题
-                let title = anchor.textContent.trim();
+                let title = (anchor.textContent || '').trim();
                 if (!title) {
                     title = anchor.getAttribute('title') || anchor.getAttribute('aria-label') || '';
                 }
-
-                // 如果还是没有标题，使用 URL 的一部分
                 if (!title) {
-                    try {
-                        const urlObj = new URL(href);
-                        title = urlObj.hostname + urlObj.pathname;
-                    } catch (e) {
-                        title = href;
-                    }
+                    title = parsed.hostname + parsed.pathname;
                 }
-
-                // 限制标题长度
                 if (title.length > 100) {
                     title = title.substring(0, 97) + '...';
                 }
 
-                // 获取链接在页面中的垂直位置
-                let yPosition = 0;
-                try {
-                    const rect = anchor.getBoundingClientRect();
-                    yPosition = rect.top + window.scrollY;
-                } catch (e) {
-                    yPosition = 0;
-                }
+                const cleanUrl = baseUrlFromParsed(parsed);
+                const record = {
+                    url: href,
+                    title,
+                    hasHashOrQuery: href !== cleanUrl,
+                    _sortKey: dedupKey
+                };
 
-                // 判断链接是否在正文内容区域（而非导航栏、页脚等）
-                let isContentArea = false;
-                try {
-                    let parent = anchor.parentElement;
-                    let depth = 0;
-                    while (parent && parent !== document.body && parent !== document.documentElement && depth < 20) {
-                        const tagName = parent.tagName.toLowerCase();
-                        // 排除明显的导航/页脚区域
-                        if (tagName === 'nav' || tagName === 'footer' || tagName === 'header') {
-                            isContentArea = false;
-                            break;
-                        }
-                        // 检测正文区域标记
-                        if (tagName === 'main' || tagName === 'article' || tagName === 'section' ||
-                            parent.getAttribute('role') === 'main' || parent.getAttribute('role') === 'article') {
-                            isContentArea = true;
-                            break;
-                        }
-                        const className = (parent.className && typeof parent.className === 'string') ? parent.className : '';
-                        const id = (parent.id || '');
-                        if (/\b(content|article|post|entry|body|text)\b/i.test(className) ||
-                            /\b(content|article|post|entry|main)\b/i.test(id)) {
-                            isContentArea = true;
-                            break;
-                        }
-                        parent = parent.parentElement;
-                        depth++;
-                    }
-                    if (depth >= 20 || parent === document.body || parent === document.documentElement) {
-                        isContentArea = true;
-                    }
-                } catch (e) {
-                    isContentArea = false;
-                }
-
-                // 获取去重 Key（剥离无关参数 + 协议/www 规范化）
-                const dedupKey = getDedupKey(href);
-                // 获取净化后的 URL（只剥离无关参数、去除 hash）
-                const cleanUrl = getBaseUrl(href);
-                // 检查当前链接是否带有锚点或无关参数
-                const hasHashOrQuery = href !== cleanUrl;
-
-                // 检查是否已经有相同规范化 Key 的链接
-                if (baseUrlMap.has(dedupKey)) {
-                    const existingLink = baseUrlMap.get(dedupKey);
-
-                    // 如果当前链接是纯净的（不带锚点和无关参数），且已存在的链接不纯净，则替换
-                    if (!hasHashOrQuery && existingLink.hasHashOrQuery) {
-                        // 替换为当前纯净的链接
-                        const newLink = {
-                            url: href,
-                            title: title,
-                            element: anchor.outerHTML,
-                            hasHashOrQuery: false,
-                            yPosition: yPosition,
-                            isContentArea: isContentArea
-                        };
-                        // 更新links数组中的对应项
-                        const index = links.findIndex(link => link.url === existingLink.url);
-                        if (index !== -1) {
-                            links[index] = newLink;
-                        }
-                        baseUrlMap.set(dedupKey, newLink);
-                    }
-                    // 否则，忽略当前链接（如果已存在的链接是纯净的，或者当前链接不纯净）
-                } else {
-                    // 第一次遇到这个规范化 Key
-                    const linkObj = {
-                        url: href,
-                        title: title,
-                        element: anchor.outerHTML,
-                        hasHashOrQuery: hasHashOrQuery,
-                        yPosition: yPosition,
-                        isContentArea: isContentArea
-                    };
-                    links.push(linkObj);
-                    baseUrlMap.set(dedupKey, linkObj);
+                const existing = byDedupKey.get(dedupKey);
+                if (!existing) {
+                    byDedupKey.set(dedupKey, record);
+                    links.push(record);
+                } else if (!record.hasHashOrQuery && existing.hasHashOrQuery) {
+                    // 同一页面既有带锚点/参数的链接又有干净的链接时，保留干净的那个
+                    const index = links.indexOf(existing);
+                    if (index !== -1) links[index] = record;
+                    byDedupKey.set(dedupKey, record);
                 }
             } catch (error) {
                 console.error('处理链接时出错:', error);
             }
-        });
+        }
 
-        // 根据用户需求，我们只保留不带锚点的链接
-        // 但是，如果某个基础URL只有带锚点的链接，我们也需要保留一个（至少显示一个链接）
-        // 首先，按规范化 Key 分组（剥离无关参数 + 协议/www 规范化），检查哪些基础URL有纯净链接
-        const baseUrlGroups = new Map();
-        links.forEach(link => {
-            const dedupKey = getDedupKey(link.url);
-            if (!baseUrlGroups.has(dedupKey)) {
-                baseUrlGroups.set(dedupKey, []);
-            }
-            baseUrlGroups.get(dedupKey).push(link);
-        });
+        // 稳定输出顺序（域名 + 路径）：去重 Key 已符合该顺序，无需再解析 URL
+        links.sort((a, b) => (a._sortKey < b._sortKey ? -1 : a._sortKey > b._sortKey ? 1 : 0));
+        links.forEach(link => { delete link._sortKey; });
 
-        // 对于每个基础URL，优先选择纯净链接；如果只有带#的链接，保留第一个
-        const filteredLinks = [];
-        baseUrlGroups.forEach((groupLinks, baseUrl) => {
-            const pureLinks = groupLinks.filter(link => !link.hasHashOrQuery);
-            if (pureLinks.length > 0) {
-                // 有纯净链接，选择第一个纯净链接
-                filteredLinks.push(pureLinks[0]);
-            } else {
-                // 只有带#的链接，保留第一个
-                filteredLinks.push(groupLinks[0]);
-            }
-        });
-
-        // 按域名分组并排序
-        filteredLinks.sort((a, b) => {
-            try {
-                const urlA = new URL(a.url);
-                const urlB = new URL(b.url);
-
-                // 先按域名排序
-                const domainCompare = urlA.hostname.localeCompare(urlB.hostname);
-                if (domainCompare !== 0) {
-                    return domainCompare;
-                }
-
-                // 同域名下按路径排序
-                return urlA.pathname.localeCompare(urlB.pathname);
-            } catch (e) {
-                return a.url.localeCompare(b.url);
-            }
-        });
-
-        return filteredLinks;
+        return links;
     }
 
     // 获取过滤后的链接
-    async function getFilteredLinks() {
+    function getFilteredLinks() {
         const links = getAllLinks();
+        if (links.length === 0) return links;
 
-        // 获取过滤设置
-        const filteredDomains = GM_getValue('filteredDomains', []);
-        const filteredKeywords = GM_getValue('filteredKeywords', []);
-        const filteredUrls = GM_getValue('filteredUrls', []);
-        const filteredPathPatterns = GM_getValue('filteredPathPatterns', []);
-        const enableFilter = GM_getValue('enableFilter', true);
-        const hideFiltered = GM_getValue('hideFiltered', true);
-        const enableKeywordFilter = GM_getValue('enableKeywordFilter', false);
-        const hideKeywordFiltered = GM_getValue('hideKeywordFiltered', true);
-        const enablePathPatternFilter = GM_getValue('enablePathPatternFilter', true);
-        const hidePathPatternFiltered = GM_getValue('hidePathPatternFiltered', true);
+        const filteredDomains = (GM_getValue('filteredDomains', []) || [])
+            .map(domain => String(domain).trim().toLowerCase()).filter(Boolean);
+        const filteredKeywords = (GM_getValue('filteredKeywords', []) || [])
+            .map(keyword => String(keyword).trim().toLowerCase()).filter(Boolean);
+        const filteredUrls = new Set(GM_getValue('filteredUrls', []) || []);
+        const filteredPathPatterns = GM_getValue('filteredPathPatterns', []) || [];
+        const enableFilter = GM_getValue('enableFilter', true) !== false;
+        const enableKeywordFilter = GM_getValue('enableKeywordFilter', false) === true;
+        const hideKeywordFiltered = GM_getValue('hideKeywordFiltered', true) !== false;
+        const enablePathPatternFilter = GM_getValue('enablePathPatternFilter', true) !== false;
+        const hidePathPatternFiltered = GM_getValue('hidePathPatternFiltered', true) !== false;
 
-        // 预编译路径正则表达式
-        const pathPatternRegexes = [];
-        if (enablePathPatternFilter && filteredPathPatterns.length > 0) {
+        // 预编译路径正则（避免对每个链接重复 new RegExp）
+        const pathRegexes = [];
+        if (enablePathPatternFilter && hidePathPatternFiltered) {
             filteredPathPatterns.forEach(pattern => {
                 try {
-                    pathPatternRegexes.push({
-                        pattern: pattern,
-                        regex: new RegExp(pattern, 'i')
-                    });
+                    pathRegexes.push(new RegExp(pattern, 'i'));
                 } catch (e) {
                     // 无效正则，跳过
                 }
             });
         }
 
-        // 过滤链接
+        const checkDomain = enableFilter && filteredDomains.length > 0;
+        const checkKeyword = enableKeywordFilter && hideKeywordFiltered && filteredKeywords.length > 0;
+        const checkPath = pathRegexes.length > 0;
+
+        if (!checkDomain && !checkKeyword && !checkPath && filteredUrls.size === 0) {
+            return links;
+        }
+
         return links.filter(link => {
+            // 精确 URL 屏蔽（本脚本的「屏蔽」按钮写入这里）
+            if (filteredUrls.has(link.url)) return false;
+
+            if (checkKeyword) {
+                const title = (link.title || '').toLowerCase();
+                if (title && filteredKeywords.some(keyword => title.includes(keyword))) return false;
+            }
+
+            if (!checkDomain && !checkPath) return true;
+
+            let urlObj;
             try {
-                // 精确 URL 过滤（始终生效，来自 popup 一键屏蔽 / options 配置）
-                if (filteredUrls.length > 0 && filteredUrls.includes(link.url)) {
-                    return false;
-                }
-
-                // 域名过滤（受 enableFilter 开关控制）
-                if (enableFilter && filteredDomains.length > 0) {
-                    const urlObj = new URL(link.url);
-                    const domain = urlObj.hostname.toLowerCase();
-
-                    const isDomainFiltered = filteredDomains.some(filteredDomain => {
-                        return domain === filteredDomain ||
-                               domain.endsWith('.' + filteredDomain);
-                    });
-
-                    if (isDomainFiltered) {
-                        return false;
-                    }
-                }
-
-                // 路径模式过滤（正则匹配 URL 路径）
-                if (pathPatternRegexes.length > 0) {
-                    const urlObj = new URL(link.url);
-                    const pathAndQuery = urlObj.pathname + urlObj.search;
-
-                    const isPathFiltered = pathPatternRegexes.some(({ regex }) => {
-                        // 先匹配完整 path+query，再单独匹配 pathname
-                        return regex.test(pathAndQuery) || regex.test(urlObj.pathname);
-                    });
-
-                    if (hidePathPatternFiltered && isPathFiltered) {
-                        return false;
-                    }
-                }
-
-                // 关键词过滤（来自 options 页面配置）
-                if (enableKeywordFilter && filteredKeywords.length > 0) {
-                    const title = (link.title || '').toLowerCase();
-
-                    const isKeywordFiltered = filteredKeywords.some(keyword => {
-                        return title.includes(keyword.toLowerCase());
-                    });
-
-                    if (hideKeywordFiltered && isKeywordFiltered) {
-                        return false;
-                    }
-                }
-
-                return true;
+                urlObj = new URL(link.url);
             } catch (e) {
                 return true;
             }
+
+            if (checkDomain) {
+                const hostname = urlObj.hostname.toLowerCase();
+                if (filteredDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain))) {
+                    return false;
+                }
+            }
+
+            if (checkPath) {
+                const pathAndQuery = urlObj.pathname + urlObj.search;
+                if (pathRegexes.some(regex => regex.test(pathAndQuery) || regex.test(urlObj.pathname))) {
+                    return false;
+                }
+            }
+
+            return true;
         });
     }
 
@@ -459,11 +313,64 @@
     }
 
     // GM_openInTab 封装（单个链接，激活新标签页）
+    // 注意：不要传 setParent —— 那会给打开的页面设置 window.opener，存在反向标签劫持风险
     function openUrlInNewTab(url) {
         try {
-            GM_openInTab(url, { active: true, insert: true, setParent: true });
+            GM_openInTab(url, { active: true, insert: true });
         } catch (e) {
             window.open(url, '_blank');
+        }
+    }
+
+    // 页面内轻提示（替代 alert）
+    function showToast(message) {
+        try {
+            const toast = document.createElement('div');
+            toast.textContent = message;
+            toast.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1f2937;color:white;padding:10px 20px;border-radius:10px;font-size:14px;z-index:2147483647;box-shadow:0 4px 12px rgba(0,0,0,0.2);';
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s';
+                setTimeout(() => toast.remove(), 300);
+            }, 1200);
+        } catch (e) {
+            // 忽略提示失败
+        }
+    }
+
+    // 复制到剪贴板：GM_setClipboard → navigator.clipboard → execCommand 逐级降级
+    function copyToClipboard(text) {
+        try {
+            if (typeof GM_setClipboard === 'function') {
+                GM_setClipboard(text, 'text');
+                return true;
+            }
+        } catch (e) { /* 继续降级 */ }
+
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+                return true;
+            }
+        } catch (e) { /* 继续降级 */ }
+
+        return fallbackCopy(text);
+    }
+
+    function fallbackCopy(text) {
+        try {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            const ok = document.execCommand('copy');
+            textarea.remove();
+            return ok;
+        } catch (e) {
+            return false;
         }
     }
 
@@ -492,12 +399,30 @@
             this.hideBlockedLinks = GM_getValue('hideBlockedLinks', true);
             this.searchQuery = '';
             this.showModal = false;
+            this.closeTimer = null;
             this.createUI();
             this.fetchLinks();
         }
 
+        // 所有 DOM 查询都限制在模态框内部：页面本身的同名 id/class 不会被误选中，
+        // 也不会因为给宿主页面的 .open-link 绑事件而重复触发
+        q(selector) {
+            return this.modal ? this.modal.querySelector(selector) : null;
+        }
+
+        // 底部抽屉只在窄屏 CSS 下生效，JS 动画必须用同一条件
+        isBottomSheet() {
+            try {
+                return window.matchMedia('(max-width: 768px)').matches;
+            } catch (e) {
+                return window.innerWidth <= 768;
+            }
+        }
+
         async fetchLinks() {
             this.links = await getFilteredLinks();
+            // 重新取链接后回到第一页，避免停留在已不存在的页码上
+            this.currentPage = 1;
             this.render();
         }
 
@@ -514,7 +439,7 @@
                     z-index: 2147483647;
                     display: none;
                 }
-                .link-manager-container {
+                #linkManagerModal .link-manager-container {
                     position: absolute;
                     top: 50%;
                     left: 50%;
@@ -528,7 +453,7 @@
                     max-height: 80vh;
                     overflow-y: auto;
                 }
-                .controls-bar {
+                #linkManagerModal .controls-bar {
                     display: flex;
                     justify-content: space-between;
                     margin-bottom: 15px;
@@ -536,7 +461,7 @@
                     flex-wrap: wrap;
                     gap: 10px;
                 }
-                .stats-bar {
+                #linkManagerModal .stats-bar {
                     display: flex;
                     gap: 15px;
                     margin-bottom: 15px;
@@ -544,54 +469,54 @@
                     color: #666;
                     flex-wrap: wrap;
                 }
-                .pagination-controls {
+                #linkManagerModal .pagination-controls {
                     display: flex;
                     gap: 10px;
                     align-items: center;
                 }
-                .pagination-btn {
+                #linkManagerModal .pagination-btn {
                     padding: 5px 10px;
                     cursor: pointer;
                     background: #f0f0f0;
                     border: 1px solid #ddd;
                     border-radius: 4px;
                 }
-                .pagination-btn:hover {
+                #linkManagerModal .pagination-btn:hover {
                     background: #e0e0e0;
                 }
-                .pagination-btn:disabled {
+                #linkManagerModal .pagination-btn:disabled {
                     opacity: 0.5;
                     cursor: not-allowed;
                 }
-                .link-item {
+                #linkManagerModal .link-item {
                     padding: 10px;
                     border: 1px solid #eee;
                     border-radius: 6px;
                     margin-bottom: 8px;
                     background: #fafafa;
                 }
-                .link-item.selected {
+                #linkManagerModal .link-item.selected {
                     background: #e6f3ff;
                     border-color: #007cba;
                 }
-                .link-title {
+                #linkManagerModal .link-title {
                     font-weight: bold;
                     margin-bottom: 5px;
                     display: block;
                 }
-                .link-url {
+                #linkManagerModal .link-url {
                     color: #666;
                     font-size: 12px;
                     word-break: break-all;
                     display: block;
                 }
-                .link-actions {
+                #linkManagerModal .link-actions {
                     margin-top: 8px;
                     display: flex;
                     gap: 8px;
                     flex-wrap: wrap;
                 }
-                .link-btn {
+                #linkManagerModal .link-btn {
                     padding: 4px 8px;
                     border: 1px solid #ccc;
                     background: #fff;
@@ -599,16 +524,16 @@
                     border-radius: 4px;
                     font-size: 12px;
                 }
-                .link-btn:hover {
+                #linkManagerModal .link-btn:hover {
                     background: #f0f0f0;
                 }
-                .search-box {
+                #linkManagerModal .search-box {
                     padding: 8px;
                     border: 1px solid #ccc;
                     border-radius: 6px;
                     width: 200px;
                 }
-                .close-btn {
+                #linkManagerModal .close-btn {
                     position: absolute;
                     top: 10px;
                     right: 15px;
@@ -617,17 +542,16 @@
                     color: #999;
                     z-index: 1;
                 }
-                .close-btn:hover {
+                #linkManagerModal .close-btn:hover {
                     color: #333;
                 }
-                .checkbox-container {
+                #linkManagerModal .checkbox-container {
                     display: inline-flex;
                     align-items: center;
                     gap: 5px;
                 }
-
                 /* 下拉拖拽手柄（移动端 Bottom Sheet） */
-                .drag-handle {
+                #linkManagerModal .drag-handle {
                     display: none;
                     width: 40px;
                     height: 4px;
@@ -635,13 +559,12 @@
                     border-radius: 2px;
                     margin: 0 auto 8px auto;
                 }
-
                 /* ===== 移动端适配 - Bottom Sheet 风格 ===== */
                 @media (max-width: 768px) {
                     #linkManagerModal {
                         background: rgba(0,0,0,0.4);
                     }
-                    .link-manager-container {
+                    #linkManagerModal .link-manager-container {
                         position: fixed;
                         bottom: 0;
                         left: 0;
@@ -656,54 +579,54 @@
                         background: #f8f9fa;
                         box-shadow: 0 -4px 20px rgba(0,0,0,0.15);
                     }
-                    .drag-handle {
+                    #linkManagerModal .drag-handle {
                         display: block;
                     }
-                    .link-manager-container h2 {
+                    #linkManagerModal .link-manager-container h2 {
                         font-size: 16px;
                         margin-top: 0;
                         margin-bottom: 8px;
                         text-align: center;
                     }
                     /* 外层 controls-bar（搜索栏 + 分页）改为横向紧凑布局 */
-                    .controls-bar {
+                    #linkManagerModal .controls-bar {
                         flex-direction: row;
                         flex-wrap: nowrap;
                         align-items: center;
                         gap: 6px;
                         margin-bottom: 8px;
                     }
-                    .search-box {
+                    #linkManagerModal .search-box {
                         width: auto;
                         flex: 1;
                         min-width: 0;
                         font-size: 14px;
                         padding: 6px 8px;
                     }
-                    .controls-bar .pagination-controls {
+                    #linkManagerModal .controls-bar .pagination-controls {
                         flex-shrink: 0;
                         display: flex;
                         gap: 4px;
                         align-items: center;
                     }
-                    .pagination-btn {
+                    #linkManagerModal .pagination-btn {
                         padding: 6px 10px;
                         font-size: 12px;
                         min-height: 32px;
                         min-width: 32px;
                     }
-                    .pagination-controls span {
+                    #linkManagerModal .pagination-controls span {
                         font-size: 12px;
                         white-space: nowrap;
                     }
                     /* 第二栏 controls-bar（复选框 + 刷新按钮）改为行内包裹 */
-                    .controls-bar + .controls-bar {
+                    #linkManagerModal .controls-bar + .controls-bar {
                         flex-direction: row;
                         flex-wrap: wrap;
                         gap: 4px;
                         margin-bottom: 6px;
                     }
-                    .stats-bar {
+                    #linkManagerModal .stats-bar {
                         font-size: 12px;
                         gap: 0;
                         justify-content: space-between;
@@ -713,34 +636,34 @@
                         border-radius: 8px;
                         box-shadow: 0 1px 3px rgba(0,0,0,0.08);
                     }
-                    .stats-bar div {
+                    #linkManagerModal .stats-bar div {
                         white-space: nowrap;
                     }
-                    .link-item {
+                    #linkManagerModal .link-item {
                         padding: 8px;
                         margin-bottom: 6px;
                     }
-                    .link-title {
+                    #linkManagerModal .link-title {
                         font-size: 13px;
                         line-height: 1.3;
                         white-space: nowrap;
                         overflow: hidden;
                         text-overflow: ellipsis;
                     }
-                    .link-url {
+                    #linkManagerModal .link-url {
                         font-size: 10px;
                         line-height: 1.3;
                         white-space: nowrap;
                         overflow: hidden;
                         text-overflow: ellipsis;
                     }
-                    .link-actions {
+                    #linkManagerModal .link-actions {
                         gap: 4px;
                         display: grid;
                         grid-template-columns: 1fr 1fr;
                         margin-top: 6px;
                     }
-                    .link-btn {
+                    #linkManagerModal .link-btn {
                         padding: 6px 6px;
                         font-size: 12px;
                         min-height: 34px;
@@ -748,48 +671,48 @@
                         width: 100%;
                         border-radius: 6px;
                     }
-                    .link-btn.open-link {
+                    #linkManagerModal .link-btn.open-link {
                         background: #007cba;
                         color: white;
                         border-color: #007cba;
                     }
-                    .link-btn.copy-link {
+                    #linkManagerModal .link-btn.copy-link {
                         background: #f0f0f0;
                     }
-                    .link-btn.block-link {
+                    #linkManagerModal .link-btn.block-link {
                         background: #fff5f5;
                         color: #c92a2a;
                         border-color: #ffc9c9;
                     }
-                    .link-btn.block-domain {
+                    #linkManagerModal .link-btn.block-domain {
                         background: #fff4e6;
                         color: #d9480f;
                         border-color: #ffd8a8;
                     }
-                    .close-btn {
+                    #linkManagerModal .close-btn {
                         top: 6px;
                         right: 10px;
                         font-size: 24px;
                         padding: 4px;
                     }
-                    .checkbox-container {
+                    #linkManagerModal .checkbox-container {
                         padding: 0;
                     }
-                    .checkbox-container label {
+                    #linkManagerModal .checkbox-container label {
                         font-size: 12px;
                     }
-                    .checkbox-container input[type="checkbox"] {
+                    #linkManagerModal .checkbox-container input[type="checkbox"] {
                         width: 16px;
                         height: 16px;
                     }
                     /* 底部的 controls-bar（打开全部 + 保存设置）改为两列等宽 */
-                    #linksContainer + .controls-bar {
+                    #linkManagerModal #linksContainer + .controls-bar {
                         display: grid;
                         grid-template-columns: 1fr 1fr;
                         gap: 6px;
                         margin-top: 8px;
                     }
-                    #linksContainer + .controls-bar .pagination-btn {
+                    #linkManagerModal #linksContainer + .controls-bar .pagination-btn {
                         width: 100%;
                         padding: 10px;
                         font-size: 13px;
@@ -797,84 +720,82 @@
                         border-radius: 8px;
                     }
                 }
-
                 /* 小屏手机适配（≤375px，如 iPhone SE） */
                 @media (max-width: 375px) {
-                    .link-manager-container {
+                    #linkManagerModal .link-manager-container {
                         padding: 8px 6px 16px;
                         height: 90vh;
                         max-height: 90vh;
                     }
-                    .link-manager-container h2 {
+                    #linkManagerModal .link-manager-container h2 {
                         font-size: 14px;
                         margin-bottom: 6px;
                     }
-                    .link-item {
+                    #linkManagerModal .link-item {
                         padding: 6px;
                         margin-bottom: 4px;
                     }
-                    .link-title {
+                    #linkManagerModal .link-title {
                         font-size: 12px;
                     }
-                    .link-url {
+                    #linkManagerModal .link-url {
                         font-size: 9px;
                     }
-                    .link-actions {
+                    #linkManagerModal .link-actions {
                         grid-template-columns: 1fr 1fr;
                         gap: 3px;
                     }
-                    .link-btn {
+                    #linkManagerModal .link-btn {
                         padding: 4px 4px;
                         font-size: 11px;
                         min-height: 30px;
                     }
-                    .stats-bar {
+                    #linkManagerModal .stats-bar {
                         padding: 4px 6px;
                         font-size: 11px;
                     }
-                    .pagination-btn {
+                    #linkManagerModal .pagination-btn {
                         padding: 4px 6px;
                         font-size: 11px;
                         min-height: 28px;
                     }
-                    .search-box {
+                    #linkManagerModal .search-box {
                         font-size: 13px;
                         padding: 4px 6px;
                     }
                 }
-
                 /* 横屏手机适配 */
                 @media (max-height: 500px) and (orientation: landscape) {
-                    .link-manager-container {
+                    #linkManagerModal .link-manager-container {
                         padding: 6px 10px;
                         display: flex;
                         flex-direction: column;
                         height: 95vh;
                         max-height: 95vh;
                     }
-                    .link-manager-container h2 {
+                    #linkManagerModal .link-manager-container h2 {
                         font-size: 14px;
                         margin-bottom: 4px;
                     }
-                    .stats-bar {
+                    #linkManagerModal .stats-bar {
                         margin-bottom: 4px;
                         padding: 3px 6px;
                     }
-                    .controls-bar {
+                    #linkManagerModal .controls-bar {
                         margin-bottom: 4px;
                     }
-                    .link-item {
+                    #linkManagerModal .link-item {
                         padding: 4px 6px;
                         margin-bottom: 3px;
                     }
-                    .link-title {
+                    #linkManagerModal .link-title {
                         font-size: 12px;
                     }
-                    .link-actions {
+                    #linkManagerModal .link-actions {
                         margin-top: 3px;
                         grid-template-columns: repeat(4, 1fr);
                     }
-                    .link-btn {
+                    #linkManagerModal .link-btn {
                         padding: 2px 4px;
                         min-height: 24px;
                         font-size: 10px;
@@ -940,12 +861,14 @@
 
         closeModal() {
             this.showModal = false;
-            const container = this.modal.querySelector('.link-manager-container');
-            if (isMobile()) {
-                // 底部滑出动画
+            const container = this.q('.link-manager-container');
+            if (this.isBottomSheet()) {
+                // 底部滑出动画（延迟隐藏，所以要把计时器存下来，
+                // 否则「关闭后 250ms 内重新打开」会把刚打开的窗口又藏起来）
                 container.style.transform = 'translateY(100%)';
                 container.style.transition = 'transform 0.25s cubic-bezier(0.32, 0.72, 0, 1)';
-                setTimeout(() => {
+                clearTimeout(this.closeTimer);
+                this.closeTimer = setTimeout(() => {
                     this.modal.style.display = 'none';
                     container.style.transform = '';
                     container.style.transition = '';
@@ -957,12 +880,12 @@
 
         bindEvents() {
             // 关闭按钮
-            this.modal.querySelector('.close-btn').addEventListener('click', () => {
+            this.q('.close-btn').addEventListener('click', () => {
                 this.closeModal();
             });
 
             // 上一页
-            document.getElementById('prevBtn').addEventListener('click', () => {
+            this.q('#prevBtn').addEventListener('click', () => {
                 if (this.currentPage > 1) {
                     this.currentPage--;
                     this.render();
@@ -970,7 +893,7 @@
             });
 
             // 下一页
-            document.getElementById('nextBtn').addEventListener('click', () => {
+            this.q('#nextBtn').addEventListener('click', () => {
                 if (this.currentPage < this.getTotalPages()) {
                     this.currentPage++;
                     this.render();
@@ -978,43 +901,50 @@
             });
 
             // 搜索
-            document.getElementById('searchInput').addEventListener('input', (e) => {
+            this.q('#searchInput').addEventListener('input', (e) => {
                 this.searchQuery = e.target.value.toLowerCase();
                 this.currentPage = 1;
                 this.render();
             });
 
-            // 自动移动已打开链接复选框
-            document.getElementById('autoOpenCheckbox').checked = this.autoMoveOpened;
-            document.getElementById('autoOpenCheckbox').addEventListener('change', (e) => {
+            // 自动移动已打开链接复选框（改了立刻生效并持久化）
+            const autoOpenCheckbox = this.q('#autoOpenCheckbox');
+            autoOpenCheckbox.checked = this.autoMoveOpened;
+            autoOpenCheckbox.addEventListener('change', (e) => {
                 this.autoMoveOpened = e.target.checked;
+                GM_setValue('autoMoveOpened', this.autoMoveOpened);
+                this.render();
             });
 
-            // 隐藏已打开链接复选框
-            document.getElementById('hideOpenedCheckbox').checked = this.hideOpenedLinks;
-            document.getElementById('hideOpenedCheckbox').addEventListener('change', (e) => {
+            // 隐藏已打开链接复选框：原来只改内存值、不重渲染，勾选了没有任何反应
+            const hideOpenedCheckbox = this.q('#hideOpenedCheckbox');
+            hideOpenedCheckbox.checked = this.hideOpenedLinks;
+            hideOpenedCheckbox.addEventListener('change', (e) => {
                 this.hideOpenedLinks = e.target.checked;
+                GM_setValue('hideOpenedLinks', this.hideOpenedLinks);
+                this.currentPage = 1;
+                this.render();
             });
 
             // 刷新链接
-            document.getElementById('refreshBtn').addEventListener('click', () => {
+            this.q('#refreshBtn').addEventListener('click', () => {
                 this.fetchLinks();
             });
 
             // 保存设置
-            document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+            this.q('#saveSettingsBtn').addEventListener('click', () => {
                 GM_setValue('autoMoveOpened', this.autoMoveOpened);
                 GM_setValue('hideOpenedLinks', this.hideOpenedLinks);
-                alert('设置已保存！');
+                showToast('设置已保存');
             });
 
             // 打开当前页全部链接
-            document.getElementById('openAllBtn').addEventListener('click', () => {
+            this.q('#openAllBtn').addEventListener('click', () => {
                 this.openCurrentPageLinks();
             });
 
             // 移动端：触摸拖拽关闭（下滑手势）
-            const container = this.modal.querySelector('.link-manager-container');
+            const container = this.q('.link-manager-container');
             let touchStartY = 0;
             let touchCurrentY = 0;
             let isSwiping = false;
@@ -1055,19 +985,20 @@
             }, { passive: true });
         }
 
-        // 使用 GM_openInTab 分批打开当前页所有链接（不会被浏览器弹窗拦截）
+        // 使用 GM_openInTab 打开当前页所有链接（不会被浏览器弹窗拦截）
         openCurrentPageLinks() {
             const startIndex = (this.currentPage - 1) * this.pageSize;
-            const endIndex = startIndex + this.pageSize;
-            const currentPageLinks = this.getDisplayLinks().slice(startIndex, endIndex);
+            const currentPageLinks = this.getDisplayLinks().slice(startIndex, startIndex + this.pageSize);
+            if (currentPageLinks.length === 0) return;
 
-            // 使用 GM_openInTab 不受浏览器弹窗限制
-            currentPageLinks.forEach((link, index) => {
-                setTimeout(() => {
-                    openUrlInBackground(link.url);
-                    this.markAsOpened(link.url);
-                }, index * 300);
+            // 先标记 + 一次落盘 + 立即重渲染：原来逐条 setTimeout 打开，
+            // 列表不刷新，重复点击会把同一批链接再开一遍
+            currentPageLinks.forEach(link => {
+                this.openedLinks.add(link.url);
+                openUrlInBackground(link.url);
             });
+            this.saveOpenedLinks();
+            this.render();
         }
 
         // 使用 GM_openInTab 在新标签页打开链接（浏览器不会拦截）
@@ -1077,7 +1008,17 @@
 
         markAsOpened(url) {
             this.openedLinks.add(url);
-            GM_setValue('openedLinks', Array.from(this.openedLinks));
+            this.saveOpenedLinks();
+        }
+
+        saveOpenedLinks() {
+            let list = Array.from(this.openedLinks);
+            if (list.length > MAX_OPENED_LINKS) {
+                // 只保留最近的，避免 GM 存储无限增长
+                list = list.slice(-MAX_OPENED_LINKS);
+                this.openedLinks = new Set(list);
+            }
+            GM_setValue('openedLinks', list);
         }
 
         getDisplayLinks() {
@@ -1096,6 +1037,16 @@
                 links = links.filter(link => !this.openedLinks.has(link.url));
             }
 
+            // 「自动移动已打开链接到末尾」：这个开关以前只存值，从来没被使用
+            if (this.autoMoveOpened && !this.hideOpenedLinks) {
+                const unopened = [];
+                const opened = [];
+                links.forEach(link => {
+                    (this.openedLinks.has(link.url) ? opened : unopened).push(link);
+                });
+                return unopened.concat(opened);
+            }
+
             return links;
         }
 
@@ -1105,31 +1056,48 @@
         }
 
         render() {
-            // 更新统计信息
-            document.getElementById('totalLinks').textContent = this.links.length;
-            document.getElementById('openedLinks').textContent = this.openedLinks.size;
-            const newLinks = this.links.filter(link => !this.openedLinks.has(link.url)).length;
-            document.getElementById('newLinks').textContent = newLinks;
+            // 一次算出显示列表并复用：原来 render() 内部调用了 4 次 getDisplayLinks()
+            const displayLinks = this.getDisplayLinks();
+            const totalPages = Math.max(1, Math.ceil(displayLinks.length / this.pageSize));
 
-            // 更新页面信息
-            const totalPages = this.getTotalPages();
-            document.getElementById('pageInfo').textContent = `第 ${this.currentPage} 页，共 ${totalPages} 页`;
+            // 过滤后条数变少时页码可能越界（例如打开/屏蔽掉最后一页的链接），必须夹紧，
+            // 否则会渲染出空白列表、并且上一页要连点两次才能恢复
+            if (this.currentPage > totalPages) this.currentPage = totalPages;
+            if (this.currentPage < 1) this.currentPage = 1;
 
-            // 更新按钮状态
-            document.getElementById('prevBtn').disabled = this.currentPage <= 1;
-            document.getElementById('nextBtn').disabled = this.currentPage >= totalPages;
+            // 统计信息
+            const openedCount = this.links.reduce((count, link) => (
+                this.openedLinks.has(link.url) ? count + 1 : count
+            ), 0);
+            this.q('#totalLinks').textContent = this.links.length;
+            this.q('#openedLinks').textContent = openedCount;
+            this.q('#newLinks').textContent = this.links.length - openedCount;
+
+            // 更新页面信息 / 按钮状态
+            this.q('#pageInfo').textContent = `第 ${this.currentPage} 页，共 ${totalPages} 页`;
+            this.q('#prevBtn').disabled = this.currentPage <= 1;
+            this.q('#nextBtn').disabled = this.currentPage >= totalPages;
 
             // 渲染链接列表
-            const linksContainer = document.getElementById('linksContainer');
+            const linksContainer = this.q('#linksContainer');
             linksContainer.innerHTML = '';
 
             const startIndex = (this.currentPage - 1) * this.pageSize;
-            const endIndex = Math.min(startIndex + this.pageSize, this.getDisplayLinks().length);
-            const pageLinks = this.getDisplayLinks().slice(startIndex, endIndex);
+            const pageLinks = displayLinks.slice(startIndex, startIndex + this.pageSize);
+
+            if (pageLinks.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'empty-state';
+                empty.textContent = this.searchQuery ? '没有匹配的链接' : '没有可显示的链接';
+                empty.style.cssText = 'padding: 24px; text-align: center; color: #999;';
+                linksContainer.appendChild(empty);
+                return;
+            }
 
             pageLinks.forEach(link => {
+                const isOpened = this.openedLinks.has(link.url);
                 const linkItem = document.createElement('div');
-                linkItem.className = `link-item ${this.openedLinks.has(link.url) ? 'opened' : ''}`;
+                linkItem.className = `link-item ${isOpened ? 'opened' : ''}`;
                 linkItem.innerHTML = `
                     <div class="link-title">${escapeHtml(link.title)}</div>
                     <div class="link-url">${escapeHtml(link.url)}</div>
@@ -1138,8 +1106,8 @@
                         <button class="link-btn copy-link" data-url="${encodeURIComponent(link.url)}">复制</button>
                         <button class="link-btn block-link" data-url="${encodeURIComponent(link.url)}">屏蔽</button>
                         <button class="link-btn block-domain" data-url="${encodeURIComponent(link.url)}">屏蔽域名</button>
-                        ${this.openedLinks.has(link.url) ? 
-                          '<span style="color: green; font-size: 12px; display: flex; align-items: center;">✓ 已打开</span>' : 
+                        ${isOpened ?
+                          '<span style="color: green; font-size: 12px; display: flex; align-items: center;">✓ 已打开</span>' :
                           '<span style="color: #999; font-size: 12px; display: flex; align-items: center;">未打开</span>'}
                     </div>
                 `;
@@ -1150,63 +1118,61 @@
             this.bindLinkEvents();
         }
 
+        // 事件只绑定到模态框内「本次 render 新建」的按钮上。
+        // 原来用 document.querySelectorAll('.open-link')，会连宿主页面里同名的元素一起绑，
+        // 每渲染一次就多绑一次，导致一次点击打开多个标签页。
         bindLinkEvents() {
-            // 打开链接 - 使用 GM_openInTab 在新标签页打开（浏览器不会拦截）
-            document.querySelectorAll('.open-link').forEach(btn => {
+            const container = this.q('#linksContainer');
+            if (!container) return;
+
+            container.querySelectorAll('.open-link').forEach(btn => {
                 btn.addEventListener('click', (e) => {
-                    const url = decodeURIComponent(e.target.dataset.url);
+                    const url = decodeURIComponent(e.currentTarget.dataset.url);
                     openUrlInNewTab(url);
                     this.markAsOpened(url);
                     this.render();
-                    // Toast 提示
-                    const toast = document.createElement('div');
-                    toast.textContent = '正在打开链接...';
-                    toast.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1f2937;color:white;padding:10px 20px;border-radius:10px;font-size:14px;z-index:2147483647;box-shadow:0 4px 12px rgba(0,0,0,0.2);';
-                    document.body.appendChild(toast);
-                    setTimeout(() => {
-                        toast.style.opacity = '0';
-                        toast.style.transition = 'opacity 0.3s';
-                        setTimeout(() => toast.remove(), 300);
-                    }, 1200);
+                    showToast('正在打开链接...');
                 });
             });
 
-            // 复制链接
-            document.querySelectorAll('.copy-link').forEach(btn => {
+            container.querySelectorAll('.copy-link').forEach(btn => {
                 btn.addEventListener('click', (e) => {
-                    const url = decodeURIComponent(e.target.dataset.url);
-                    navigator.clipboard.writeText(url).then(() => {
-                        alert('链接已复制到剪贴板！');
-                    });
+                    const url = decodeURIComponent(e.currentTarget.dataset.url);
+                    showToast(copyToClipboard(url) ? '链接已复制到剪贴板' : '复制失败');
                 });
             });
 
-            // 屏蔽链接
-            document.querySelectorAll('.block-link').forEach(btn => {
+            container.querySelectorAll('.block-link').forEach(btn => {
                 btn.addEventListener('click', (e) => {
-                    const url = decodeURIComponent(e.target.dataset.url);
-                    if (!this.filteredUrls.includes(url)) {
-                        this.filteredUrls.push(url);
-                        GM_setValue('filteredUrls', this.filteredUrls);
+                    const url = decodeURIComponent(e.currentTarget.dataset.url);
+                    // 以存储里的最新列表为准：多标签页同时使用时不会互相覆盖
+                    const list = GM_getValue('filteredUrls', []) || [];
+                    if (!list.includes(url)) {
+                        list.push(url);
+                        GM_setValue('filteredUrls', list.slice(-MAX_FILTERED));
                     }
+                    this.filteredUrls = list;
                     this.fetchLinks();
                 });
             });
 
-            // 屏蔽域名
-            document.querySelectorAll('.block-domain').forEach(btn => {
+            container.querySelectorAll('.block-domain').forEach(btn => {
                 btn.addEventListener('click', (e) => {
-                    const url = decodeURIComponent(e.target.dataset.url);
+                    const url = decodeURIComponent(e.currentTarget.dataset.url);
+                    let domain;
                     try {
-                        const domain = new URL(url).hostname;
-                        if (!this.filteredDomains.includes(domain)) {
-                            this.filteredDomains.push(domain);
-                            GM_setValue('filteredDomains', this.filteredDomains);
-                        }
-                        this.fetchLinks();
+                        domain = new URL(url).hostname;
                     } catch (err) {
                         console.error('解析域名失败:', err);
+                        return;
                     }
+                    const list = GM_getValue('filteredDomains', []) || [];
+                    if (!list.includes(domain)) {
+                        list.push(domain);
+                        GM_setValue('filteredDomains', list.slice(-MAX_FILTERED));
+                    }
+                    this.filteredDomains = list;
+                    this.fetchLinks();
                 });
             });
         }
@@ -1337,6 +1303,8 @@
         // 更新链接数量角标
         function updateBadge() {
             try {
+                // 后台标签页不做无意义的扫描
+                if (document.hidden) return;
                 const links = getAllLinks();
                 const badge = document.getElementById('linkCountBadge');
                 if (badge) {
@@ -1385,6 +1353,14 @@
             if (!isDragging) return;
             isDragging = false;
             btn.classList.remove('dragging');
+
+            // 只是「点一下」：不吸附、不写存储（否则每次点击都会把按钮吸到屏幕边缘）
+            if (Math.abs(posX - origX) + Math.abs(posY - origY) < 4) {
+                posX = origX;
+                posY = origY;
+                return;
+            }
+
             // 吸附到最近的边缘（左/右）
             const snapMargin = 12;
             if (posX + btn.offsetWidth / 2 < window.innerWidth / 2) {
@@ -1452,12 +1428,14 @@
             if (!linkManager) {
                 linkManager = new LinkManager();
             }
+            // 取消可能还在等待的「隐藏窗口」计时器（关闭后 250ms 内重点开的情况）
             linkManager.showModal = true;
+            clearTimeout(linkManager.closeTimer);
             linkManager.modal.style.display = 'block';
             linkManager.fetchLinks();
 
-            // 移动端 Bottom Sheet 滑入动画
-            if (isMobile()) {
+            // 移动端 Bottom Sheet 滑入动画（与 CSS 的窄屏条件保持一致）
+            if (linkManager.isBottomSheet()) {
                 const container = linkManager.modal.querySelector('.link-manager-container');
                 container.style.transform = 'translateY(100%)';
                 container.style.transition = 'transform 0.3s cubic-bezier(0.32, 0.72, 0, 1)';

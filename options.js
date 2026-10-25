@@ -107,8 +107,6 @@ class OptionsManager {
             this.renderKeywordList();
             this.renderFilteredUrlList();
             this.renderPathPatternList();
-            
-            console.log('设置加载完成');
         } catch (error) {
             console.error('加载设置失败:', error);
             this.showToast('加载设置失败', true);
@@ -137,7 +135,6 @@ class OptionsManager {
             });
             
             this.showToast('设置已保存');
-            console.log('设置已保存');
         } catch (error) {
             console.error('保存设置失败:', error);
             this.showToast('保存设置失败', true);
@@ -154,7 +151,7 @@ class OptionsManager {
                 enablePathPatternFilter: this.enablePathPatternFilter,
                 hidePathPatternFiltered: this.hidePathPatternFiltered
             });
-            console.log('过滤设置已自动保存');
+
         } catch (error) {
             console.error('自动保存过滤设置失败:', error);
         }
@@ -283,7 +280,7 @@ class OptionsManager {
             await chrome.storage.local.set({
                 filteredDomains: this.filteredDomains
             });
-            console.log('域名列表已自动保存');
+
         } catch (error) {
             console.error('自动保存域名列表失败:', error);
         }
@@ -370,7 +367,7 @@ class OptionsManager {
         }
     }
     
-    resetToDefault() {
+    async resetToDefault() {
         if (confirm('确定要恢复默认设置吗？这将覆盖当前的配置。')) {
             this.filteredDomains = [...DEFAULT_FILTERED_DOMAINS];
             this.filteredKeywords = [...DEFAULT_FILTERED_KEYWORDS];
@@ -395,6 +392,8 @@ class OptionsManager {
             this.renderKeywordList();
             this.renderFilteredUrlList();
             this.renderPathPatternList();
+            // 必须写回存储，否则刷新/重开选项页后设置会回滚
+            await this.saveSettings();
             this.showToast('已恢复默认设置');
         }
     }
@@ -427,7 +426,7 @@ class OptionsManager {
             await chrome.storage.local.set({
                 filteredKeywords: this.filteredKeywords
             });
-            console.log('关键词列表已自动保存');
+
         } catch (error) {
             console.error('自动保存关键词列表失败:', error);
         }
@@ -564,7 +563,7 @@ class OptionsManager {
             await chrome.storage.local.set({
                 filteredUrls: this.filteredUrls
             });
-            console.log('屏蔽链接列表已自动保存');
+
         } catch (error) {
             console.error('自动保存屏蔽链接列表失败:', error);
         }
@@ -573,9 +572,7 @@ class OptionsManager {
     // ========== 路径模式管理 ==========
     
     async addPathPattern() {
-        console.log('addPathPattern 被调用');
         const pattern = this.newPathPatternInput.value.trim();
-        console.log('输入的模式:', pattern);
         if (!pattern) {
             this.showToast('请输入路径模式', true);
             return;
@@ -584,17 +581,13 @@ class OptionsManager {
             this.showToast('路径模式太短（至少3个字符）', true);
             return;
         }
-        console.log('开始调用 addPathPatternToList');
         await this.addPathPatternToList(pattern);
         this.newPathPatternInput.value = '';
     }
     
     async addPathPatternToList(pattern) {
-        console.log('addPathPatternToList 被调用，pattern=', pattern);
-        console.log('当前 filteredPathPatterns:', this.filteredPathPatterns);
         if (!this.filteredPathPatterns.includes(pattern)) {
             this.filteredPathPatterns.push(pattern);
-            console.log('\u6dfb加后 filteredPathPatterns:', this.filteredPathPatterns);
             this.renderPathPatternList();
             await this.savePathPatternsToStorage();
             this.showToast(`已添加路径模式: ${pattern}`);
@@ -627,15 +620,12 @@ class OptionsManager {
     }
     
     renderPathPatternList() {
-        console.log('renderPathPatternList 被调用');
         this.pathPatternList.innerHTML = '';
         if (this.filteredPathPatterns.length === 0) {
-            console.log('路径模式为空');
             this.pathPatternList.innerHTML = '<div style="text-align: center; color: #999; padding: 20px;">暂无路径模式<br><small style="color:#bbb;">例如: /blog/, /article/, /news/</small></div>';
             return;
         }
-        console.log('渲染 ' + this.filteredPathPatterns.length + ' 个路径模式');
-        this.filteredPathPatterns.forEach((pattern, index) => {
+        this.filteredPathPatterns.forEach(pattern => {
             const item = document.createElement('div');
             item.className = 'domain-item';
             
@@ -659,7 +649,7 @@ class OptionsManager {
             await chrome.storage.local.set({
                 filteredPathPatterns: this.filteredPathPatterns
             });
-            console.log('路径模式列表已自动保存');
+
         } catch (error) {
             console.error('自动保存路径模式列表失败:', error);
         }
@@ -669,8 +659,9 @@ class OptionsManager {
         this.toast.textContent = message;
         this.toast.className = 'toast' + (isError ? ' error' : '');
         this.toast.classList.add('show');
-        
-        setTimeout(() => {
+
+        if (this.toastTimer) clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => {
             this.toast.classList.remove('show');
         }, 3000);
     }

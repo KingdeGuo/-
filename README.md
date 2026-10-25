@@ -177,9 +177,19 @@ WebLinkSniffer/
 │   ├── en/messages.json
 │   └── zh_CN/messages.json
 ├── icons/                     # Icons
-├── tests/                     # Test pages
+├── tests/                     # Test pages + unit tests
 ├── docs/                      # Documentation
 └── examples/                  # Examples
+```
+
+---
+
+## 🧪 Tests / 测试
+
+链接提取、去重、过滤规则、排序引擎、用户脚本与 popup 逻辑都有 Node 单测（不需要浏览器）：
+
+```bash
+node tests/unit.test.js
 ```
 
 ---
